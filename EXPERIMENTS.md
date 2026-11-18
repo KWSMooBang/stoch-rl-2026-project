@@ -45,3 +45,6 @@
 ## T014 (2026-11-18) AAPR 2D pushing — 부분 지지
 | T014 | 2026-11-18 | 2D 관성 pushing + SAC, 방법 10 × 바람 4 × seed 5 | ar1 AUC: aapr1 0.81, mh 0.75, M0 0.69, prog 0.65, aug 0.87 / ar1_hi SR: aapr1 0.64, M0 0.28, prog 0.20, aug 0.98 / bias·iid SR ≈1.00 | 부분 지지: one-step AAPR > progress·M0(지속 바람), 그러나 multi-horizon < one-step, 계산량 맞춘 aug가 전 조건 최고 | 1.91 |
 | T013b | 2026-11-18 | 5×5 + FiLM + demo warm start로 관문 재시도 | balanced SR_seen 0.99(Go), SER ≤0.003(No-Go), held-out 실패 96–100% 시간 초과, B6 FiLM unseen 0.00 | 관문 No-Go: shortcut이 아니라 조합 일반화 실패 | 0.96 |
+
+## ManiSkill rep-critic (2026-11-19~)
+| T016 | 2026-11-19 | RLinf PutOnPlate25Main, frozen SFT π0.5 E01 + 후보 다양성·Oracle-N | success_once 53.3%, OraclePass@16 0.61 vs N=1 0.40, chunk 선택 순수 기여 +0.03 | keep: baseline 범위 Go, E06 약함 → E03·E04+E07 주 경로 | ≈2.5 |
