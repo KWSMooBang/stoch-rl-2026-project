@@ -50,3 +50,4 @@
 | T016 | 2026-11-19 | RLinf PutOnPlate25Main, frozen SFT π0.5 E01 + 후보 다양성·Oracle-N | success_once 53.3%, OraclePass@16 0.61 vs N=1 0.40, chunk 선택 순수 기여 +0.03 | keep: baseline 범위 Go, E06 약함 → E03·E04+E07 주 경로 | ≈2.5 |
 | T017 | 2026-11-19 | E02 rollout 데이터 + 후보 라벨 + 다중 continuation Oracle | 500 ep, success_once 0.586, E[max p]−E[p] ≈ 0.12 [0.07,0.15](잡음 보정 0.035) | keep: 데이터 완성, E06 보조 유지 | ≈3.2 |
 | T018 | 2026-11-19 | E03 표현 probing | 성공 AUC 0.894(vlm17), value R² 0.731, geo R² 0.943, raw 대비 +0.08–0.60; ae_cand 후보 ranking ≈ chance | keep: 가설1 지지, 가설2 부분 | 0 |
+| T019 | 2026-11-19 | E04 critic (입력 9종 × BCE/Q/NCE) | 같은 상태 ranking 최선 0.544 = action-only 0.543, 상태 가치 AUROC VLA 0.81–0.85 vs Raw 0.60–0.68 | keep(부분): 가설1 상태 가치 수준, 가설2 약함, E07 No-Go | 0.95 |
