@@ -48,3 +48,4 @@
 
 ## ManiSkill rep-critic (2026-11-19~)
 | T016 | 2026-11-19 | RLinf PutOnPlate25Main, frozen SFT π0.5 E01 + 후보 다양성·Oracle-N | success_once 53.3%, OraclePass@16 0.61 vs N=1 0.40, chunk 선택 순수 기여 +0.03 | keep: baseline 범위 Go, E06 약함 → E03·E04+E07 주 경로 | ≈2.5 |
+| T017 | 2026-11-19 | E02 rollout 데이터 + 후보 라벨 + 다중 continuation Oracle | 500 ep, success_once 0.586, E[max p]−E[p] ≈ 0.12 [0.07,0.15](잡음 보정 0.035) | keep: 데이터 완성, E06 보조 유지 | ≈3.2 |
