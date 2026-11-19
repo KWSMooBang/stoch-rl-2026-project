@@ -57,3 +57,4 @@
 | T021 | 2026-11-19 | RLinf 5개 알고리즘 smoke (PickCube MLP) | 5/5 통과, GRPO는 grouped env 필요 | keep(인프라) | ≈0.6 |
 | T023 | 2026-11-19 | value audit | V̂ AUROC 0.90(같은 t 0.81), ECE 0.043, ΔΦ→성공 0.60 vs time 0.50, raw와는 비슷; low-V gate recall 0.94, ΔV gate No-Go; PBRS Φ_T=1로 성공 순보상 0.15→1.14 | B 조건부 Go, C(low-V) 조건부 Go | 0 |
 | T027 | 2026-11-19 | E09 최종 정리(새 실험 없음) | Q1 부분, Q2 약함, Q3 기각(Critic8−ActOnly8 +0.007), Q4 부분·미완 | 보고서 /outputs/StochRL/t027/report_ko.md | 0 |
+| T026 | 2026-11-19 | branch advantage mini (A안 축소: VLA 후보 vs xy perturbation) | noise 보정 gap VLA8 0.030 vs MIX8 0.013, Δexcess −0.017[−0.048,+0.006]; base보다 나은 pert 없음; pert 2.1 cm 이동에도 결과 일치 0.87 (회복 동작) | discard(A안): 병목=결과 잡음·회복, critic 학습 안 함 | 0.81 |
