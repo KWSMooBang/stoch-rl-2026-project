@@ -4,6 +4,7 @@
 
 ## Value-to-Control (2026-11-19, 사람 설계서 A·B·C)
 순서: T023 value audit(CPU) → T022 residual 알고리즘 비교 → T024 B(VLA value PBRS, 성공 종료 Φ=1로 수정) → T025 C(value gate ablation) → A 축소판 T026(perturbation 후보 oracle gap, T022와 병렬, GPU 1).
+T024 예산 5.5 GPU-h 승인 (2026-11-19 사람, GPU 0만). T022 사용 7.54 GPU-h(run 합). T026 0.81.
 
 ## 현재 (2026-11-19 사람 지시): frozen π0.5(ManiSkill PutOnPlate) + residual RL을 PPO·GRPO·SAC·CrossQ·DAgger로 비교 (T022, GPU 0/1, 상한 10 GPU-h)
 T021은 범위 축소: 알고리즘 smoke(PickCube MLP)와 RLinf 구현 요약까지만.
