@@ -51,3 +51,4 @@
 | T017 | 2026-11-19 | E02 rollout 데이터 + 후보 라벨 + 다중 continuation Oracle | 500 ep, success_once 0.586, E[max p]−E[p] ≈ 0.12 [0.07,0.15](잡음 보정 0.035) | keep: 데이터 완성, E06 보조 유지 | ≈3.2 |
 | T018 | 2026-11-19 | E03 표현 probing | 성공 AUC 0.894(vlm17), value R² 0.731, geo R² 0.943, raw 대비 +0.08–0.60; ae_cand 후보 ranking ≈ chance | keep: 가설1 지지, 가설2 부분 | 0 |
 | T019 | 2026-11-19 | E04 critic (입력 9종 × BCE/Q/NCE) | 같은 상태 ranking 최선 0.544 = action-only 0.543, 상태 가치 AUROC VLA 0.81–0.85 vs Raw 0.60–0.68 | keep(부분): 가설1 상태 가치 수준, 가설2 약함, E07 No-Go | 0.95 |
+| T020 | 2026-11-19 | E06 closed-loop reranking N=8, paired 150 ep | success_once B0 0.547, Random8 0.573, ActOnly8 0.613, Critic8 0.620; Critic8−ActOnly8 +0.007 [−0.087,+0.100] | discard(제어 가설): 이득 ≈ 상태 무관 action 규칙 | ≈1.5 |

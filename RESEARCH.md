@@ -5,7 +5,7 @@
 ## 현재 방향 (2026-11-19): ManiSkill3 Frozen π0.5 × Representation-Aware Contrastive Critic
 설계 문서(사람): /outputs/StochRL/repcritic_docs/ (E01–E09). Track A: RLinf PutOnPlateInScene25Main-v3 + RLinf/RLinf-Pi05-ManiSkill-25Main-SFT.
 L1 수정: E01 직후 후보 다양성·Oracle-N 관문(T012에서 π0.5 best-of-16 ≈ 단일 샘플). E08 residual은 후순위. GPU 0,1 (사람 지시).
-백로그: T016 환경+E01+다양성/Oracle-N → (관문) E02 → E03 → E04 → E06/E07 → E09.
+백로그: ~~T016 E01~~ → ~~T017 E02~~ → ~~T018 E03~~ → ~~T019 E04~~ (E07 No-Go) → ~~T020 E06~~ (제어 개선 주장 불가) → E09 최종 정리 여부 사람 결정. 사용 ≈8.2 GPU-h.
 
 ## (이전) 방향 2 (2026-11-18): DA-CGC — T013 관문 No-Go → 사람 결정 (a): T013b 5×5 + FiLM + demo warm start로 관문 재시도 (Decision-Aware Counterfactual Goal-Consistency RL, 기말 프로젝트)
 gridworld PoC, goal-conditioned Double DQN + gated counterfactual Q-ranking. T013: Phase 0–1(shortcut 재현) 관문 후 Phase 3 비교. CPU 위주, GPU 0 ≤1 GB, 상한 3 GPU-h.
