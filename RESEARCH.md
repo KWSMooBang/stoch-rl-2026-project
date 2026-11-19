@@ -2,6 +2,9 @@
 
 ## 폐기 (2026-11-19, 사람 결정): DA-CGC(T013/T013b), AAPR(T014). 요약은 /outputs/StochRL/t013, t014. (worktree·브랜치 삭제 여부는 확인 대기)
 
+## Value-to-Control (2026-11-19, 사람 설계서 A·B·C)
+순서: T023 value audit(CPU) → T022 residual 알고리즘 비교 → T024 B(VLA value PBRS, 성공 종료 Φ=1로 수정) → T025 C(value gate ablation) → (선택) A 축소판(perturbation 후보 oracle gap).
+
 ## 현재 (2026-11-19 사람 지시): frozen π0.5(ManiSkill PutOnPlate) + residual RL을 PPO·GRPO·SAC·CrossQ·DAgger로 비교 (T022, GPU 0/1, 상한 10 GPU-h)
 T021은 범위 축소: 알고리즘 smoke(PickCube MLP)와 RLinf 구현 요약까지만.
 
