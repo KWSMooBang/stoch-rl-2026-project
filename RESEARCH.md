@@ -2,6 +2,8 @@
 
 ## 폐기 (2026-11-19, 사람 결정): DA-CGC(T013/T013b), AAPR(T014). 요약은 /outputs/StochRL/t013, t014. (worktree·브랜치 삭제 여부는 확인 대기)
 
+## 부가 작업 (2026-11-19): RLinf 알고리즘 비교 T021 (PPO·GRPO·SAC·CrossQ·DAgger, ManiSkill PickCube MLP, GPU 0/1, 상한 6 GPU-h)
+
 ## 현재 방향 (2026-11-19): ManiSkill3 Frozen π0.5 × Representation-Aware Contrastive Critic
 설계 문서(사람): /outputs/StochRL/repcritic_docs/ (E01–E09). Track A: RLinf PutOnPlateInScene25Main-v3 + RLinf/RLinf-Pi05-ManiSkill-25Main-SFT.
 L1 수정: E01 직후 후보 다양성·Oracle-N 관문(T012에서 π0.5 best-of-16 ≈ 단일 샘플). E08 residual은 후순위. GPU 0,1 (사람 지시).
