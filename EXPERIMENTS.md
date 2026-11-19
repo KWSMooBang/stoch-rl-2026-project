@@ -52,3 +52,7 @@
 | T018 | 2026-11-19 | E03 표현 probing | 성공 AUC 0.894(vlm17), value R² 0.731, geo R² 0.943, raw 대비 +0.08–0.60; ae_cand 후보 ranking ≈ chance | keep: 가설1 지지, 가설2 부분 | 0 |
 | T019 | 2026-11-19 | E04 critic (입력 9종 × BCE/Q/NCE) | 같은 상태 ranking 최선 0.544 = action-only 0.543, 상태 가치 AUROC VLA 0.81–0.85 vs Raw 0.60–0.68 | keep(부분): 가설1 상태 가치 수준, 가설2 약함, E07 No-Go | 0.95 |
 | T020 | 2026-11-19 | E06 closed-loop reranking N=8, paired 150 ep | success_once B0 0.547, Random8 0.573, ActOnly8 0.613, Critic8 0.620; Critic8−ActOnly8 +0.007 [−0.087,+0.100] | discard(제어 가설): 이득 ≈ 상태 무관 action 규칙 | ≈1.5 |
+
+## Value-to-Control (2026-11-19~)
+| T021 | 2026-11-19 | RLinf 5개 알고리즘 smoke (PickCube MLP) | 5/5 통과, GRPO는 grouped env 필요 | keep(인프라) | ≈0.6 |
+| T023 | 2026-11-19 | value audit | V̂ AUROC 0.90(같은 t 0.81), ECE 0.043, ΔΦ→성공 0.60 vs time 0.50, raw와는 비슷; low-V gate recall 0.94, ΔV gate No-Go; PBRS Φ_T=1로 성공 순보상 0.15→1.14 | B 조건부 Go, C(low-V) 조건부 Go | 0 |
