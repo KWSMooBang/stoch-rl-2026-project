@@ -10,6 +10,7 @@ T029(성공 유지 보상, GRPO·PPO 2 run) 상한 3 GPU-h, T030(seed 재현 5 r
 T031 counterfactual P1(범위 재설정: 양성 대조군 E1/E3, 큰 후보, V̂ 낮은 상태, 잡음 기준선) 상한 0.6 GPU-h — 사람 지시 (2026-11-20, **GPU 1**). P2 이후는 P1 판정 뒤 결정.
 T032 residual 입력 E0(VLA feature 0) GRPO × 3 seed, 상한 4.0 GPU-h — 사람 지시 "시작" (2026-11-20, GPU 0). E2 = 기존 GRPO 3 seed. CCFR은 E0/E2 차이 확인 뒤.
 T034 성공 후 residual 기전 확인(평가 전용, 6 ckpt + GPU 0 B0 재측정) 상한 0.6 GPU-h — 사람 지시 "진행해봐" (2026-11-20, GPU 0).
+아이디어 1·2 (2026-11-21 사람 지시: 선행연구 조사 후 순차). 조사 /outputs/StochRL/lit/ideas12_prior_work.md (아이디어 2는 FIND arXiv 2609.32069와 가장 가까움: critic gate vs 우리 V̂ gate). T035 base-anchored GRPO 상한 4.2 → T036 competence-gated residual 상한 8.0, GPU 0 순차.
 
 ## 현재 (2026-11-19 사람 지시): frozen π0.5(ManiSkill PutOnPlate) + residual RL을 PPO·GRPO·SAC·CrossQ·DAgger로 비교 (T022, GPU 0/1, 상한 10 GPU-h)
 T021은 범위 축소: 알고리즘 smoke(PickCube MLP)와 RLinf 구현 요약까지만.
