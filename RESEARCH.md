@@ -8,6 +8,7 @@ T024 예산 5.5 GPU-h 승인 (2026-11-19 사람, GPU 0만). T022 사용 7.54 GPU
 T028(GRPO + VLA potential shaping) 예산 2.8 GPU-h 승인 (2026-11-20 사람, GPU 0만).
 T029(성공 유지 보상, GRPO·PPO 2 run) 상한 3 GPU-h, T030(seed 재현 5 run) 상한 6.5 GPU-h — 사람 지시 "T028 끝나면 진행" (2026-11-20, GPU 0만, T028 → T029 → T030 순).
 T031 counterfactual P1(범위 재설정: 양성 대조군 E1/E3, 큰 후보, V̂ 낮은 상태, 잡음 기준선) 상한 0.6 GPU-h — 사람 지시 (2026-11-20, **GPU 1**). P2 이후는 P1 판정 뒤 결정.
+T032 residual 입력 E0(VLA feature 0) GRPO × 3 seed, 상한 4.0 GPU-h — 사람 지시 "시작" (2026-11-20, GPU 0). E2 = 기존 GRPO 3 seed. CCFR은 E0/E2 차이 확인 뒤.
 
 ## 현재 (2026-11-19 사람 지시): frozen π0.5(ManiSkill PutOnPlate) + residual RL을 PPO·GRPO·SAC·CrossQ·DAgger로 비교 (T022, GPU 0/1, 상한 10 GPU-h)
 T021은 범위 축소: 알고리즘 smoke(PickCube MLP)와 RLinf 구현 요약까지만.
