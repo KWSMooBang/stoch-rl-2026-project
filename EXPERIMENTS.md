@@ -69,3 +69,4 @@
 | T035 | 2026-11-21 | base-anchored GRPO (group 8 = base 2 + residual 6, A=(R−b)/σ_res) × 3 seed | once/end 평균 0.568/0.378 vs E2 0.752/0.662; end vs B0 −0.18~−0.21 (3/3 유의); advantage 양수 6–8%, 학습 중 성공 residual 0.20 vs base 0.55 | discard: 탐색 noise가 base를 망쳐 양수 신호 부족(POMO) | 3.97 |
 | T036 | 2026-11-21 | competence-gated residual (V̂_end gate g=σ((τ−V̂)/T), G1 고정 ×3, G2 학습 ×2, 진단 평가) | G1 평균 0.615/0.568, G2 0.676/0.633 (gate 거의 안 학습) vs E2 0.752/0.662; 학습 중 성공 0.48 (E2 0.2); 진단: gate만 씌우면 once −0.01~−0.10 | discard: 탐색은 안전해지나 성공 전 수정 기회도 막힘 | 7.26 |
 | T037 | 2026-11-21 | 최소 정보 residual (E0 + V̂_end 스칼라), seed 0만 | once/end 0.711/0.258 (end vs B0 −0.31[−0.42,−0.20]); E0 s0 0.758/0.477, E2 s0 0.742/0.625 | STOP(discard): V̂_end 1차원으로 성공 뒤 붕괴 회복 안 됨 | 1.45 |
+| T038 | 2026-11-21 | committed residual (u·탐색 noise를 k=3 결정 유지), seed 0만 | once/end 0.609/0.430 (end vs B0 −0.14[−0.25,−0.04]) vs E2 s0 0.742/0.625 | STOP(discard): commit된 무작위 탐색이 base를 더 흔들고 학습 신호 감소 | 1.47 |
