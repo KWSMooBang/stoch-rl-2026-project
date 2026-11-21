@@ -12,6 +12,7 @@ T032 residual 입력 E0(VLA feature 0) GRPO × 3 seed, 상한 4.0 GPU-h — 사�
 T034 성공 후 residual 기전 확인(평가 전용, 6 ckpt + GPU 0 B0 재측정) 상한 0.6 GPU-h — 사람 지시 "진행해봐" (2026-11-20, GPU 0).
 아이디어 1·2 (2026-11-21 사람 지시: 선행연구 조사 후 순차). 조사 /outputs/StochRL/lit/ideas12_prior_work.md (아이디어 2는 FIND arXiv 2609.32069와 가장 가까움: critic gate vs 우리 V̂ gate). T035 base-anchored GRPO 상한 4.2 → T036 competence-gated residual 상한 8.0, GPU 0 순차.
 후속 아이디어 (2026-11-21 사람 지시 "진행, 각각 첫 run이 안 좋으면 폐기하고 다음"): T037 최소 정보(E0+V̂_end) 상한 4.2 → T038 committed residual k=3 상한 4.5 → T039 noise-space steering 상한 5.0. 각 s0 사전 등록 기준으로 L1이 GO/STOP 파일로 판정. GPU 0 순차.
+T040 Q-VGM/Q-Flow 관문(critic 행동 순위·gradient 정렬 + closed-loop Q-ascent + action expert 학습 메모리) 상한 1.0 GPU-h — 사람 지시 (2026-11-21, GPU 1). Go일 때만 Experiment A/B 구현.
 
 ## 현재 (2026-11-19 사람 지시): frozen π0.5(ManiSkill PutOnPlate) + residual RL을 PPO·GRPO·SAC·CrossQ·DAgger로 비교 (T022, GPU 0/1, 상한 10 GPU-h)
 T021은 범위 축소: 알고리즘 smoke(PickCube MLP)와 RLinf 구현 요약까지만.
