@@ -119,3 +119,14 @@ Point cloud 기반 gripper goal + frozen VLA(π0.5, lerobot/pi05_libero_finetune
 - pilot(T001+T002): 상한 10 GPU-h → 사용 3.9 GPU-h
 - (보류) UVA 본 실험 추정 400–700 GPU-h
 - 2026-11-17: T006 상한 5, T007 상한 2, T008 RL PoC 상한 10 GPU-h (GPU 0). 그 이상 본 실험 예산은 PoC 뒤 사람과 결정
+
+## 정리 (2026-11-23, 사람 승인 "추천안대로 삭제")
+- 남김
+  - worktree: repcritic(공용 .venv·RLinf), vla-residual, residual-seeds, residual-input
+  - 데이터: /workspace/stochrl_t017, t022, t023
+  - checkpoint: t022-grpo-s0, t030-grpo-s1/s2, t032-grpo-e0-s0/1/2, t029-ppo-hold-s0
+  - 기록: /outputs/StochRL 요약·tasks·results.tsv 전부, 각 run의 metrics.json·STATUS
+- 삭제
+  - 폐기 아이디어 worktree 21개(브랜치는 origin에 남음)
+  - /workspace/stochrl_t016·t018–t021·t024·t026·t028–t032·t035–t040
+  - 위 외 run의 checkpoint
