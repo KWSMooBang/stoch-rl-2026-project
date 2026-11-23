@@ -72,3 +72,4 @@
 | T038 | 2026-11-21 | committed residual (u·탐색 noise를 k=3 결정 유지), seed 0만 | once/end 0.609/0.430 (end vs B0 −0.14[−0.25,−0.04]) vs E2 s0 0.742/0.625 | STOP(discard): commit된 무작위 탐색이 base를 더 흔들고 학습 신호 감소 | 1.47 |
 | T040 | 2026-11-21 | Q-VGM/Q-Flow 관문: chunk critic(IQL 10-head) 순위·gradient 정렬 + closed-loop Q-ascent + action expert 메모리 | 순위 0.634 vs action-only 0.548(+0.09[0.01,0.16], 큰 변화 쌍만); 정렬 차이 n.s.; Q-ascent α0.05 end −0.23[−0.33,−0.13] vs B0(critic hacking); action expert full 학습 peak 11.1 GB | 부분 → A/B 구현 안 함(No-Go 권고) | 0.92 |
 | T039 | 2026-11-21 | noise 공간 조종 (π0.5 초기 noise z_ref+2·tanh(u), GRPO), seed 0만 | once/end 0.492/0.453 (B0 대비 −0.09/−0.12 유의), 학습할수록 하락 | STOP(discard) | 1.88 |
+| T041 | 2026-11-22 | JitRL(arXiv 2601.18510) 1단계: kNN return 메모리 advantage의 같은 상태 후보 순위 (CPU) | J2 0.562 vs 상태 무시 대조군 0.560 (+0.003[−0.055,+0.062]), J1 0.515; 메모리 곡선 평평; T040 branch에서 chance | No-Go: 후보 분포 좁고 결과 잡음 큼 | 0 |
