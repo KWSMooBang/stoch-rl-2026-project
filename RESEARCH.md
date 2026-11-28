@@ -131,3 +131,4 @@ Point cloud 기반 gripper goal + frozen VLA(π0.5, lerobot/pi05_libero_finetune
   - 폐기 아이디어 worktree 21개(브랜치는 origin에 남음)
   - /workspace/stochrl_t016·t018–t021·t024·t026·t028–t032·t035–t040
   - 위 외 run의 checkpoint
+- 정리 후속(2026-11-28): 11-23 정리 때 `/workspace/stochrl_t016/maniskill_assets`(ManiSkill asset, 모든 worktree run.sh가 symlink로 참조)를 함께 지운 실수가 있었다. T042 L2가 같은 HF revision(RLinf/maniskill_assets@c23fc18)을 `/workspace/stochrl_t042/maniskill_assets`에 다시 받았다. 기존 경로는 `/workspace/stochrl_t016/maniskill_assets → /workspace/stochrl_t042/maniskill_assets` symlink로 복구했다. **`/workspace/stochrl_t042/maniskill_assets`는 지우지 않는다.**
