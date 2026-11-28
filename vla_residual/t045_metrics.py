@@ -59,7 +59,8 @@ def main():
                     "nsr8: GRPO gradient noise share at 8 groups = (tr_cov/8)/(signal + tr_cov/8), "
                     "tr_cov = between-group trace covariance of per-group GRPO gradients g_g (ratio 1, RLinf "
                     "episode weighting), signal = |gbar|^2 - tr_cov/G; computed at the update's starting weights "
-                    "(checkpoint of the previous update; update 1 has none). See vla_residual/t045_gradstats.py."),
+                    "approximated by the latest saved weights (save_interval 9: updates 10-18 at global_step_9, 19-27 at "
+                    "global_step_18; updates 1-9 have none). See vla_residual/t045_gradstats.py."),
     )
     mf = rd / "metrics.json"
     m = json.loads(mf.read_text()) if mf.exists() else {}

@@ -147,7 +147,11 @@ def cmd_run(run_dir, per_update=2):
         zero = group_adv(once)[1]
         row = dict(update=k + 1, train_once=float(once.mean()), zero_adv_frac=float(zero.float().mean()),
                    n_groups=int(len(zero)), crn=bool(zs[0]["crn"]))
-        c = ckpt(run_dir, k)  # params at the start of update k+1 = checkpoint after k updates
+        # weights: latest saved checkpoint after <= k updates (exact when saved every update; with save_interval 9
+        # the weights are up to 8 updates stale; updates before the first checkpoint get no gradient statistics)
+        prev = [s for s in range(k, 0, -1) if ckpt(run_dir, s) is not None]
+        c = ckpt(run_dir, prev[0]) if prev else None
+        row["grad_weights_step"] = prev[0] if prev else None
         if c is not None:
             pol = load_policy(c)
             gg, head, zr = group_grads(pol, np.concatenate([z["states"] for z in zs]),

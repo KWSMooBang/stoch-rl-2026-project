@@ -3,7 +3,8 @@
 # the 8 envs of a GRPO group share the pi0.5 flow noise xi (vla_residual.train_crn=True, train split only; the eval
 # split keeps its (episode id, decision, rep) seeding). Logging-only extras (no effect on training):
 #   env.train.vla_residual.log_rollouts=True  -> $RUN_DIR/rollouts/rNNNN.npz (obs, u, outcome per rollout epoch)
-#   runner.save_interval=1                    -> actor weights after every update (offline gradient statistics)
+#   runner.save_interval=${T045_SAVE:-9}       -> actor weights every 9 updates (RLinf requires save_interval % val_check_interval
+#                                                == 0; E2 val_check_interval = 9). Offline gradient statistics use the latest saved weights.
 # After training: vla_residual.t045_gradstats run -> $RUN_DIR/t045_gradstats.json, merged into metrics.json["t045"].
 # usage: vla_residual/run_t045.sh <crn|e2> <seed> [extra hydra overrides (smoke only)]
 set -uo pipefail
@@ -17,7 +18,7 @@ export RUN_ID=${RUN_ID:-t045-$COND-s$SEED}
 export RUN_DIR=${RUN_DIR:-/workspace/stochrl_t045/scratch/$RUN_ID}
 mkdir -p "$RUN_DIR"
 ln -sfn "${VR_ASSETS:-/workspace/stochrl_t042/maniskill_assets}" "$WT/third_party/RLinf/rlinf/envs/sim/maniskill/assets"
-LOGX=(env.train.vla_residual.log_rollouts=True runner.save_interval=1)
+LOGX=(env.train.vla_residual.log_rollouts=True runner.save_interval=${T045_SAVE:-9})
 case $COND in
   crn) "$HERE/run.sh" grpo "$SEED" env.train.vla_residual.train_crn=True "${LOGX[@]}" "$@" ;;
   e2)  "$HERE/run.sh" grpo "$SEED" "${LOGX[@]}" "$@" ;;

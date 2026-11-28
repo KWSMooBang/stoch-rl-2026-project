@@ -6,6 +6,9 @@
           (same obs + same noise) and different between groups; rollout log (log_rollouts) written and consistent.
   dump  : (run once with the E2 code 0b2d9ca on PYTHONPATH and once with this branch, train_crn=False) train split,
           seed 0, 2 full resets x 4 decisions, u = fixed pseudo-random sequence; saves eids, noise and base chunks.
+  chunk0: why decision-0 chunks of a CRN group are not bitwise equal: (a) within-group differences of the wrapped
+          obs (states, image) after a full reset; (b) slot 0's obs replicated to all 32 slots + one shared noise ->
+          chunk spread from batch position alone (bf16 / micro-batch); (c) real group obs + shared noise.
   cmp   : compare two dumps bitwise (eids, noise, decision-0 chunks; later decisions reported as fraction equal).
 usage: vla_residual/t045_py.sh vla_residual.validate_t045 --test crn --out /outputs/StochRL/t045/val
 """
@@ -114,6 +117,34 @@ def test_crn(outdir):
     print(json.dumps(res, indent=1))
 
 
+def test_chunk0(outdir):
+    from repcritic import rc_common as C
+
+    env = make_env(True)
+    env.reset()
+    base = env.inner.env.unwrapped
+    wobs = env.inner._wrap_obs(base.get_obs())
+    res = {}
+    for k in ("states", "main_images"):
+        v = wobs[k].float().cpu()
+        res[f"obs_{k}_group_maxdiff"] = [float((v[g * G:(g + 1) * G] - v[g * G]).abs().max()) for g in range(B // G)]
+    z = env._noise(torch.arange(B))
+    rep = C.obs_select(wobs, [0] * B)
+    a_rep, _ = env.vla.act(rep, z[[0] * B])
+    a_rep = a_rep.float().cpu()
+    res["replicated_obs_chunk_maxdiff_vs_slot0"] = float((a_rep - a_rep[0]).abs().max())
+    res["replicated_obs_chunk_maxdiff_by_microbatch"] = [float((a_rep[i:i + 8] - a_rep[0]).abs().max()) for i in range(0, B, 8)]
+    a_real, _ = env.vla.act(wobs, z)
+    a_real = a_real.float().cpu()
+    res["real_obs_chunk0_group_maxdiff"] = [float((a_real[g * G:(g + 1) * G] - a_real[g * G]).abs().max())
+                                            for g in range(B // G)]
+    a_real2, _ = env.vla.act(wobs, z)
+    res["real_obs_rerun_maxdiff"] = float((a_real2.float().cpu() - a_real).abs().max())
+    res["chunk_abs_scale_median"] = float(a_real.abs().median())
+    (Path(outdir) / "chunk0.json").write_text(json.dumps(res, indent=1))
+    print(json.dumps(res, indent=1))
+
+
 def test_dump(path):
     env = make_env(False)
     out = record(env, n_resets=2, ndec=NDEC)
@@ -137,7 +168,7 @@ def test_cmp(a, b, outdir, name):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--test", required=True, choices=["crn", "dump", "cmp"])
+    ap.add_argument("--test", required=True, choices=["crn", "dump", "cmp", "chunk0"])
     ap.add_argument("--out", default="/outputs/StochRL/t045/val")
     ap.add_argument("--path")
     ap.add_argument("--a")
@@ -147,6 +178,8 @@ def main():
     Path(a.out).mkdir(parents=True, exist_ok=True)
     if a.test == "crn":
         test_crn(a.out)
+    elif a.test == "chunk0":
+        test_chunk0(a.out)
     elif a.test == "dump":
         test_dump(a.path)
     else:
