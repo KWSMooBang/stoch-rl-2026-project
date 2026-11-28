@@ -301,6 +301,11 @@ class ScriptedExpert:
         return self.last.clone()
 
 
+def crn_seed(env_seed, rollout, group, dec):
+    """T045: seed of the group-shared pi0.5 noise; distinct per (env seed, train rollout, group, decision)."""
+    return ((((int(env_seed) + 1) * 1_000_003 + int(rollout) + 1) * 4096 + int(group)) * 64 + int(dec)) % (2 ** 62)
+
+
 # ---------------------------------------------------------------- RLinf-compatible env
 class ResidualVLAEnv:
     """RLinf env (ManiskillEnv interface subset used by EnvWorker): reset / chunk_step / properties."""
@@ -358,6 +363,13 @@ class ResidualVLAEnv:
         self.dec = torch.zeros(B, dtype=torch.long, device=self.dev)
         self.ep_rep = torch.zeros(B, dtype=torch.long)  # eval noise stream
         self.eval_rep = int(vr.get("eval_noise_rep", 0))
+        # T045 CRN-GRPO (train split only): the 8 envs of a GRPO group share the pi0.5 noise xi, seeded by
+        # (env seed, train rollout counter, group index, decision). False -> independent xi from self.gen (= E2).
+        self.train_crn = bool(vr.get("train_crn", False)) and self.split == "train"
+        self.train_rollout = -1  # full train resets so far (one per RLinf rollout epoch)
+        self.log_rollouts = bool(vr.get("log_rollouts", False)) and self.split == "train"
+        if self.train_crn:
+            print(f"[vla_residual] train_crn=True: group-shared pi0.5 noise (group_size {self.group_size})", flush=True)
         self._init_metrics()
         self._is_start = True
         self.a_base = None
@@ -464,6 +476,15 @@ class ResidualVLAEnv:
                 g = torch.Generator().manual_seed(int(self.eids[i]) * 64 + int(self.dec[i]) + 1_000_003 * self.eval_rep)
                 zs.append(torch.randn(*shp, generator=g))
             return torch.stack(zs).to(self.vla.pol.device)
+        if self.train_crn:
+            cache, zs = {}, []
+            for i in idx.tolist():
+                key = (i // self.group_size, int(self.dec[i]))
+                if key not in cache:
+                    g = torch.Generator().manual_seed(crn_seed(self.seed, self.train_rollout, *key))
+                    cache[key] = torch.randn(*shp, generator=g)
+                zs.append(cache[key])
+            return torch.stack(zs).to(self.vla.pol.device)
         return torch.randn(len(idx), *shp, generator=self.gen).to(self.vla.pol.device)
 
     # --- obs
@@ -514,6 +535,9 @@ class ResidualVLAEnv:
             if self.split == "eval":  # every RLinf evaluation starts with an external full reset -> same id order
                 self.eval_cursor = 0
                 self.eval_count += 1
+        if len(idx) == B and self.split == "train":
+            self._dump_rollout()
+            self.train_rollout += 1
         e = self._draw_eids(len(idx))
         self.eids[idx] = e
         self.reset_log.append(e.tolist())
@@ -535,7 +559,26 @@ class ResidualVLAEnv:
             for t in (self.shp_sum, self.shp_abs, self.res_abs):
                 t[mask] = 0
         self._obs_cache = self._obs(mask)
+        if self.log_rollouts and len(idx) == B:
+            self._rb = dict(states=[], u=[], eids=self.eids.clone(), rollout=self.train_rollout,
+                            done_dec=torch.full((B,), -1, dtype=torch.long), once=None)
         return {k: v.clone() for k, v in self._obs_cache.items()}, {}
+
+    # --- T045 rollout log (train split): policy inputs/outputs + outcome per full rollout, for offline grad stats
+    def _dump_rollout(self):
+        rb = getattr(self, "_rb", None)
+        self._rb = None
+        if not self.log_rollouts or rb is None or not rb["states"] or not self.log_dir:
+            return
+        import numpy as np
+
+        d = os.path.join(self.log_dir, "rollouts")
+        os.makedirs(d, exist_ok=True)
+        np.savez_compressed(os.path.join(d, f"r{rb['rollout']:04d}.npz"),
+                            states=torch.stack(rb["states"], 1).numpy().astype(np.float16),
+                            u=torch.stack(rb["u"], 1).numpy().astype(np.float32), eids=rb["eids"].numpy(),
+                            done_dec=rb["done_dec"].numpy(), once=rb["once"].numpy(), group_size=self.group_size,
+                            crn=self.train_crn, seed=self.seed)
 
     def _sim_step(self, a, render):
         base = self.inner.env
@@ -556,6 +599,10 @@ class ResidualVLAEnv:
             return self._interrupted()
         u = chunk_actions[:, 0] if chunk_actions.dim() == 3 else chunk_actions
         u = u.to(self.dev).float()
+        rb = getattr(self, "_rb", None) if self.log_rollouts else None
+        if rb is not None:
+            rb["states"].append(self._obs_cache["states"].detach().cpu())
+            rb["u"].append(u.detach().cpu())
         s = torch.tanh(u) if self.squash == "tanh" else u.clamp(-1, 1)
         delta = self.alpha * s
         if self.expert_exec > 0:  # validation: hand-coded residual (expert - base, clipped to alpha)
@@ -608,6 +655,12 @@ class ResidualVLAEnv:
             for i in fin:
                 self._logged[i] = True
         obs = self._obs()
+        if rb is not None:
+            first = dones.cpu() & (rb["done_dec"] < 0)
+            rb["done_dec"][first] = self.dec.cpu()[first]
+            rb["once"] = self.success_once.cpu().clone()
+            if bool((rb["done_dec"] >= 0).all()) and int(self.dec.min()) >= self.max_dec:
+                self._dump_rollout()
         if dones.any() and self.auto_reset:
             final_obs = {k: v.clone() for k, v in obs.items()}
             final_info = {"success": succ_end.clone(), "episode": {k: v.clone() for k, v in infos["episode"].items()}}
