@@ -74,3 +74,4 @@
 | T039 | 2026-11-21 | noise 공간 조종 (π0.5 초기 noise z_ref+2·tanh(u), GRPO), seed 0만 | once/end 0.492/0.453 (B0 대비 −0.09/−0.12 유의), 학습할수록 하락 | STOP(discard) | 1.88 |
 | T041 | 2026-11-22 | JitRL(arXiv 2601.18510) 1단계: kNN return 메모리 advantage의 같은 상태 후보 순위 (CPU) | J2 0.562 vs 상태 무시 대조군 0.560 (+0.003[−0.055,+0.062]), J1 0.515; 메모리 곡선 평평; T040 branch에서 chance | No-Go: 후보 분포 좁고 결과 잡음 큼 | 0 |
 | T042 | 2026-11-28 | RL token(RLT, π0.5 frozen, 복원 학습) z_rl을 GRPO residual 입력으로 (VLM17 평균 대체), seed 0만 | once/end 0.633/0.484 vs E2 s0 0.742/0.625; probe에서도 z_rl < VLM17 평균(성공 AUROC 0.862 vs 0.914) | STOP(discard) | 2.16 |
+| T043 | 2026-11-28 | 혼합형 P0: 특권 상태 결정 단위 WM(AR4, 앙상블) + 해석식 보상 + V_φ의 행동 gradient 정렬 (CPU) | 정렬 ρ WM 0.028[−0.05,0.11] vs critic(T040 repro) 0.110 vs oracle 1-step 0.165; WM grasp 구간 오차 = 선형 기준선 수준; 앙상블 불일치가 악용 못 잡음 | No-Go: 혼합형 P1 비권고 | 0 |
