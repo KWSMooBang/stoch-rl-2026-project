@@ -15,3 +15,8 @@ Design, validation and budget: `design_ko.md` (copy of `/outputs/StochRL/t022/de
   obs = 0; GPU 0 only). `validate_t032.py` unit test, `analyze_t032.py` paired preservation / recovery analysis;
   see `plan_t032_ko.md`, `t032_config_diff.txt`.
 - `submit_chain.sh` — harness submission only when GPU 0/1 is free; resubmits refused runs as `-rN`.
+- T044 reset-bank curriculum (GRPO E2 + start states from T017 train-split snapshots, per-group category C0 50 % /
+  C1-C4 12.5 % each; train env only): `reset_bank.py` (bank build + row-wise snapshot restore), `t044_bank.json`,
+  `run_t044.sh <seed>` / `submit_t044.sh` (GPU 0 only, seed-0 GO/STOP gate), `validate_t044.py` (restore fidelity,
+  group identity, all-C0 = E2), `analyze_t044.py` (per-category train success, zero-advantage groups),
+  `config_diff_t044.py` / `t044_config_diff.txt`; see `plan_t044_ko.md`.

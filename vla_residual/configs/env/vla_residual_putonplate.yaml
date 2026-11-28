@@ -30,6 +30,7 @@ vla_residual:
   n_eval: 128
   eval_noise_rep: 0
   zero_vlm: False  # T032 E0: True -> VLM feature block (first 2048 dims of "states") is constant 0; pi0.5 unchanged
+  reset_bank: null # T044: {path, p_c0, w: {C1..C4}} start-state bank (train split only); null = E2
 init_params:
   id: PutOnPlateInScene25Main-v3
   num_envs: null

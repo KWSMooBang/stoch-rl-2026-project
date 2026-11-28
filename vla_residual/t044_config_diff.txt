@@ -1,0 +1,42 @@
+### t022-grpo-s0 (E2) vs t044-bank-s0 (reset bank)
+-      reset_bank: null
++      reset_bank:
++        path: /workspace/StochRL/.claude/worktrees/reset-bank/vla_residual/t044_bank.json
++        p_c0: 0.5
++        w:
++          C1: 1.0
++          C2: 1.0
++          C3: 1.0
++          C4: 1.0
+-    log_path: /outputs/StochRL/runs/t022-grpo-s0/rlinf_logs
++    log_path: /outputs/StochRL/runs/t044-bank-s0/rlinf_logs
+-    experiment_name: t022-grpo-s0
++    experiment_name: t044-bank-s0
+### t030-grpo-s1 (E2) vs t044-bank-s1 (reset bank)
+-      reset_bank: null
++      reset_bank:
++        path: /workspace/StochRL/.claude/worktrees/reset-bank/vla_residual/t044_bank.json
++        p_c0: 0.5
++        w:
++          C1: 1.0
++          C2: 1.0
++          C3: 1.0
++          C4: 1.0
+-    log_path: /outputs/StochRL/runs/t030-grpo-s1/rlinf_logs
++    log_path: /outputs/StochRL/runs/t044-bank-s1/rlinf_logs
+-    experiment_name: t030-grpo-s1
++    experiment_name: t044-bank-s1
+### t030-grpo-s2 (E2) vs t044-bank-s2 (reset bank)
+-      reset_bank: null
++      reset_bank:
++        path: /workspace/StochRL/.claude/worktrees/reset-bank/vla_residual/t044_bank.json
++        p_c0: 0.5
++        w:
++          C1: 1.0
++          C2: 1.0
++          C3: 1.0
++          C4: 1.0
+-    log_path: /outputs/StochRL/runs/t030-grpo-s2/rlinf_logs
++    log_path: /outputs/StochRL/runs/t044-bank-s2/rlinf_logs
+-    experiment_name: t030-grpo-s2
++    experiment_name: t044-bank-s2

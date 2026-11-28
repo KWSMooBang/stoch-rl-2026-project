@@ -14,6 +14,10 @@ Observation "states" (float32, dim OBS_DIM):
 Reward: sparse success. Train: +1 on the decision in which success first becomes true, terminated=True (no bootstrap).
         Truncation after T=16 decisions (80 sim steps) -> truncated=True (bootstrap where the algorithm does).
 Eval:   ignore_terminations=True -> every episode runs 16 decisions; success_once / success_at_end recorded.
+T044 reset bank: cfg.vla_residual.reset_bank={path, p_c0, w} (train split only). Per GRPO group a start category is
+        drawn (C0 = ordinary reset with prob p_c0, else C1..C4 by weight w); C1..C4 groups restore one T017 train
+        snapshot (episode eid, decision d) into all 8 slots of the group, dec = d (obs t/T = d/16, 16 - d decisions
+        left). Absent / null -> E2 path unchanged (no extra RNG draws). See vla_residual/reset_bank.py.
 Episode ids: train ids are drawn uniformly from all 802,816 ids minus the held-out set; eval ids are the fixed
         held-out list (T020 test episodes, first N_EVAL), assigned to env slots block by block.
 """
@@ -380,6 +384,20 @@ class ResidualVLAEnv:
             self.shp_abs = torch.zeros(B, device=self.dev)
             self.phi0 = torch.zeros(B, device=self.dev)
             self.res_abs = torch.zeros(B, device=self.dev)
+        # T044 reset bank (train split only); None = E2
+        rb = vr.get("reset_bank", None)
+        self.bank = None
+        self.cat = torch.zeros(B, dtype=torch.long)   # 0 = C0, 1..4 = C1..C4
+        self.d0 = torch.zeros(B, dtype=torch.long)
+        self.bank_eid = torch.full((B,), -1, dtype=torch.long)
+        self.n_reset = 0
+        if rb is not None and rb.get("path", None):
+            assert self.split == "train", "reset bank is train-only"
+            from vla_residual.reset_bank import ResetBank
+
+            self.bank = ResetBank(rb.path, float(rb.p_c0), {k: float(v) for k, v in rb.w.items()}, self.seed)
+            print(f"[vla_residual] reset_bank={rb.path} probs={self.bank.probs.round(4).tolist()} "
+                  f"sizes={ {c: len(v) for c, v in self.bank.by_cat.items()} }", flush=True)
         self._t0 = __import__("time").time()
 
     def _log(self, name, rows):
@@ -519,12 +537,38 @@ class ResidualVLAEnv:
         self.reset_log.append(e.tolist())
         mask = torch.zeros(B, dtype=torch.bool, device=self.dev)
         mask[idx.to(self.dev)] = True
+        bank_rows, bank_snaps = [], []
+        if self.bank is not None and len(idx) == B:  # T044: per-group start category (train full reset only)
+            G = self.group_size
+            assert B % G == 0
+            self.cat[:] = 0
+            self.d0[:] = 0
+            self.bank_eid[:] = -1
+            self.n_reset += 1
+            for g, (c, st) in enumerate(self.bank.sample(B // G)):
+                if st is None:
+                    continue
+                rows = list(range(g * G, (g + 1) * G))
+                self.eids[rows] = int(st["eid"])
+                self.cat[rows] = int(c[1])
+                self.d0[rows] = int(st["d"])
+                self.bank_eid[rows] = int(st["eid"])
+                bank_rows += rows
+                bank_snaps += [self.bank.snap(int(st["eid"]), int(st["d"]))] * G
+            self._log("bank_resets.jsonl", [dict(n=self.n_reset, eid=self.eids.tolist(), cat=self.cat.tolist(),
+                                                 d0=self.d0.tolist())])
         if len(idx) == B:
             wobs, infos = self.inner.reset(seed=self.seed, options={"episode_id": self.eids.to(self.dev)})
             self.inner._vr_owner = id(self)
+            if bank_rows:
+                from vla_residual.reset_bank import restore_rows
+
+                wobs = restore_rows(self.inner, bank_rows, bank_snaps)
         else:
             wobs, infos = self.inner.reset(options={"env_idx": idx.to(self.dev), "episode_id": e.to(self.dev)})
         self._reset_metrics(mask)
+        if bank_rows:
+            self.dec[torch.as_tensor(bank_rows, device=self.dev)] = self.d0[bank_rows].to(self.dev)
         self.expert.reset(mask)
         self._make_obs(wobs, None if len(idx) == B else idx)
         if self.pbrs is not None:
@@ -603,8 +647,11 @@ class ResidualVLAEnv:
                 phi0=round(float(self.phi0[i]), 5), phi_prev_end=round(float(rinfo["phi_prev"][i]), 5),
                 phi_next_end=round(float(rinfo["phi_next"][i]), 5), r_end=round(float(reward[i]), 5),
                 term=bool(term[i]), res_abs=round(float(self.res_abs[i] / max(int(self.dec[i]), 1)), 5)))
+            bx = (lambda i: {}) if self.bank is None else (lambda i: dict(
+                cat=int(self.cat[i]), d0=int(self.d0[i]), n_reset=self.n_reset, slot=int(i)))
             self._log("train_episodes.jsonl", [dict(eid=int(self.eids[i]), success_once=bool(self.success_once[i]),
-                                                    dec=int(self.dec[i]), **ext(i)) for i in fin if not self._logged[i]])
+                                                    dec=int(self.dec[i]), **ext(i), **bx(i))
+                                               for i in fin if not self._logged[i]])
             for i in fin:
                 self._logged[i] = True
         obs = self._obs()

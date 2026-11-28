@@ -19,7 +19,9 @@ case $ALGO in ppo|grpo|sac|crossq|dagger) ;; *) echo "unknown algo $ALGO" >&2; e
 RUN_ID=${RUN_ID:-t022-$ALGO-s$SEED}
 RUN_DIR=${RUN_DIR:-/workspace/stochrl_t022/scratch/$RUN_ID}
 mkdir -p "$RUN_DIR"
-[ -e "$RLINF/rlinf/envs/sim/maniskill/assets" ] || ln -s /workspace/stochrl_t016/maniskill_assets "$RLINF/rlinf/envs/sim/maniskill/assets"
+# /workspace/stochrl_t016 was deleted (cleanup 2026-11-23); restored copy of RLinf/maniskill_assets@c23fc18 (T042)
+VR_ASSETS=${VR_ASSETS:-/workspace/stochrl_t042/maniskill_assets}
+ln -sfn "$VR_ASSETS" "$RLINF/rlinf/envs/sim/maniskill/assets"
 export EMBODIED_PATH=$RLINF/examples/embodiment
 export PYTHONPATH=$RLINF:$WT${PYTHONPATH:+:$PYTHONPATH}
 export RLINF_EXT_MODULE=vla_residual.rlinf_ext

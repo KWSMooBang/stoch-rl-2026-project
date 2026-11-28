@@ -14,6 +14,7 @@ Caveat: b0.json was measured on GPU 1; GPU 0 B0 may be lower (T029), which shift
 conditions the same way. E0 vs E2 are all GPU 0 runs.
 
   python vla_residual/analyze_t032.py --out /outputs/StochRL/t032/analysis
+  T044: --alt t044-bank-s0,... compares those runs (column "E0") with E2; the verdict line is T032-specific.
 """
 import argparse
 import json
@@ -60,10 +61,12 @@ def main():
     ap.add_argument("--out", default="/outputs/StochRL/t032/analysis")
     ap.add_argument("--n_boot", type=int, default=10000)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--alt", default=",".join(E0), help="T044: comma list of runs compared with E2 (default T032 E0)")
     a = ap.parse_args()
+    alt = a.alt.split(",")
     b0 = {e["eid"]: e for e in json.load(open(B0_JSON))["episodes"]}
     conds = {}
-    for name, ids in (("E2", E2), ("E0", E0)):
+    for name, ids in (("E2", E2), ("E0", alt)):
         got = [load_run(r) for r in ids]
         conds[name] = [g for g in got if g is not None]
         missing = [r for r, g in zip(ids, got) if g is None]
@@ -137,7 +140,7 @@ def main():
             lines.append(f"| {k} | " + " | ".join(cell("E2", k)) + " | " + " | ".join(cell("E0", k)) + f" | {ds} |")
         lines.append("")
     d = out["diff_E0_minus_E2"]
-    if d and len(conds["E0"]) == len(E0) and len(conds["E2"]) == len(E2):
+    if d and len(conds["E0"]) == len(alt) and len(conds["E2"]) == len(E2):
         # E2 - E0 CI lower bound > 0  <=>  E0 - E2 CI upper bound < 0
         better = [t for t in KEYS if d[t]["success"]["ci95"][1] < 0]
         out["verdict"] = ("E2 clearly better (" + ", ".join(better) + "): recommend A2 (E1/E3/E4)") if better else \
