@@ -12,7 +12,7 @@ HERE=$(cd "$(dirname "$0")" && pwd); WT=$(dirname "$HERE")
 if [ "${CUDA_VISIBLE_DEVICES:-none}" != 0 ]; then
   echo "[t046] REFUSE: CUDA_VISIBLE_DEVICES='${CUDA_VISIBLE_DEVICES:-}' (allowed: 0)"; exit 3
 fi
-LOGSTD=${T046_LOGSTD:-__CHOSEN__}   # stage-1 choice, 7 values: arm x6, gripper
+LOGSTD=${T046_LOGSTD:-[-2.0,-2.0,-2.0,-2.0,-2.0,-2.0,-2.0]}   # stage-1 choice, 7 values: arm x6, gripper
 export RUN_ID=${RUN_ID:-t046-$COND-s$SEED}
 export RUN_DIR=${RUN_DIR:-/workspace/stochrl_t046/scratch/$RUN_ID}
 export VR_LOG_LOGSTD=1
