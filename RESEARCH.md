@@ -14,6 +14,7 @@ T034 성공 후 residual 기전 확인(평가 전용, 6 ckpt + GPU 0 B0 재측�
 후속 아이디어 (2026-11-21 사람 지시 "진행, 각각 첫 run이 안 좋으면 폐기하고 다음"): T037 최소 정보(E0+V̂_end) 상한 4.2 → T038 committed residual k=3 상한 4.5 → T039 noise-space steering 상한 5.0. 각 s0 사전 등록 기준으로 L1이 GO/STOP 파일로 판정. GPU 0 순차.
 T040 Q-VGM/Q-Flow 관문(critic 행동 순위·gradient 정렬 + closed-loop Q-ascent + action expert 학습 메모리) 상한 1.0 GPU-h — 사람 지시 (2026-11-21, GPU 1). Go일 때만 Experiment A/B 구현.
 T041 JitRL(arXiv 2601.18510) 1단계: kNN return 메모리 advantage의 같은 상태 후보 순위, CPU 오프라인만 — 사람 지시 (2026-11-22). closed-loop 2단계는 판정 후 사람 결정.
+T042 RL token(RLT) residual 입력: π0.5 frozen, RLT encoder/decoder만 T017 관측으로 복원 학습 → GRPO residual 관측의 VLM17 평균을 z_rl로 교체. 상한 5.5 GPU-h, GPU 0, seed-0 GO/STOP — 사람 지시 (2026-11-28).
 
 ## 현재 (2026-11-19 사람 지시): frozen π0.5(ManiSkill PutOnPlate) + residual RL을 PPO·GRPO·SAC·CrossQ·DAgger로 비교 (T022, GPU 0/1, 상한 10 GPU-h)
 T021은 범위 축소: 알고리즘 smoke(PickCube MLP)와 RLinf 구현 요약까지만.
