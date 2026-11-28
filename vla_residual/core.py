@@ -7,6 +7,8 @@ One RL step = one pi0.5 decision (K=5 sim steps at 5 Hz, H=8 generated, first K 
 Observation "states" (float32, dim OBS_DIM):
     [ standardized VLM layer-17 image-token mean (2048, clipped +-5) | robot qpos (8) | base chunk K x 7 (scaled) | t / T ]
     The VLM feature is computed in the same pi0.5 forward that produced the base chunk (hook, observe-only).
+    T042: cfg.vla_residual.rlt_ckpt=<stage-1 checkpoint> replaces the 2048 feature dims by z_rl (RL token, standardized
+    with train stats, clipped +-5), computed from the same forward's prefix output (vla_residual/rlt.py).
     T032 E0: cfg.vla_residual.zero_vlm=True replaces the 2048 feature dims of "states" by constant 0 (same OBS_DIM,
     same MLP). Only the returned obs changes: the pi0.5 forward, base chunk, self.feat / feat_raw stay untouched.
     Extra key "expert_u" (privileged scripted-expert residual label, in the same space as u) is present only when
@@ -68,6 +70,9 @@ class VLABase:
         self._x = None
         self._pm = None
         self._prompt_mask = None
+        self._po = None
+        self.rlt = None  # T042: (encoder, z_mean, z_std) once enable_rlt() was called
+        self.keep_prefix = False  # T042 stage 1: keep the raw prefix of the last act() (offline cache)
         m.llm.layers[FEAT_LAYER].register_forward_hook(self._hook)
         orig = m.build_prefix_cache
 
@@ -75,6 +80,8 @@ class VLABase:
             out = orig(observation)
             if self._rec:
                 self._pm = out[1].detach()
+                if self.rlt is not None or self.keep_prefix:
+                    self._po = out[0].detach()  # T042: final pi0.5 prefix hidden states [B,968,2048]
                 self._prompt_mask = observation.tokenized_prompt_mask.detach()
             return out
 
@@ -83,6 +90,17 @@ class VLABase:
         dev = self.pol.device
         self.f_mean = torch.as_tensor(st["mean"], device=dev)
         self.f_std = torch.as_tensor(st["std"], device=dev)
+
+    def enable_rlt(self, path):
+        """T042: load the stage-1 RLT encoder; act() then also returns standardized z_rl in self.last_z."""
+        from vla_residual import rlt as R
+
+        if self.rlt is None:
+            self.rlt = R.load_encoder(path, self.pol.device)
+            self.rlt_path = str(path)
+            print(f"[vla_residual] RLT encoder loaded from {path}", flush=True)
+        else:
+            assert str(path) == self.rlt_path, (path, self.rlt_path)
 
     def _hook(self, mod, inp, out):
         if self._rec and out[0][0] is not None:
@@ -109,7 +127,8 @@ class VLABase:
         observation = m.env_obs_to_observation(obs)
         B = observation.state.shape[0]
         mb = int(os.environ.get("RC_POLICY_MB", "32"))
-        outs, feats = [], []
+        outs, feats, zs, pref = [], [], [], []
+        import time as _time
         for s in range(0, B, mb):
             sl = slice(s, min(B, s + mb))
             sub = dataclasses.replace(observation, **{
@@ -121,10 +140,27 @@ class VLABase:
             finally:
                 self._rec = False
             feats.append(self._pool())
+            if self.rlt is not None:  # T042: z_rl from the same forward's prefix (encoder only, no extra VLA pass)
+                from vla_residual import rlt as R
+
+                torch.cuda.synchronize(); t0 = _time.perf_counter()
+                zs.append(R.encode(self.rlt[0], self._po, self._pm))
+                torch.cuda.synchronize(); self.rlt_time = getattr(self, "rlt_time", 0.0) + _time.perf_counter() - t0
+                self.rlt_calls = getattr(self, "rlt_calls", 0) + (sl.stop - sl.start)
+            if self.keep_prefix:
+                pref.append((self._po, self._pm))
+            self._po = None
         macts = torch.cat(outs, 0)
         acts = apply_output_transform(m._output_transform_fn, {"actions": macts, "state": observation.state},
                                       action_chunk=None)["actions"].to(torch.float32)[:, : C.K]
         f = torch.cat(feats, 0)
+        if self.rlt is not None:
+            from vla_residual import rlt as R
+
+            self.last_z_raw = torch.cat(zs, 0)
+            self.last_z = R.standardize(self.last_z_raw, self.rlt[1], self.rlt[2])
+        if self.keep_prefix:
+            self.last_prefix = (torch.cat([p for p, _ in pref], 0), torch.cat([q for _, q in pref], 0))
         self.last_feat_raw = f  # unstandardized (T018 cache convention; T024 potential input)
         f = ((f - self.f_mean) / self.f_std).clamp(-5, 5)
         return acts, f
@@ -327,6 +363,10 @@ class ResidualVLAEnv:
         self.zero_vlm = bool(vr.get("zero_vlm", False))  # T032 E0: VLM feature block of "states" = 0
         if self.zero_vlm:
             print(f"[vla_residual] zero_vlm=True ({self.split}): states[:, :{FEAT_DIM}] = 0", flush=True)
+        # T042: RL token input. A stage-1 RLT checkpoint path replaces the VLM feature block of "states" by the
+        # standardized (train stats, +-5 clip) z_rl computed from the same pi0.5 forward's prefix. None = E2.
+        self.rlt_ckpt = vr.get("rlt_ckpt", None)
+        assert not (self.zero_vlm and self.rlt_ckpt), "zero_vlm and rlt_ckpt are exclusive"
         self.expert_exec = float(vr.get("expert_exec", 0.0))  # 1.0 -> execute expert residual (validation only)
         ecfg = C.env_cfg(num_envs)
         ecfg.max_episode_steps = self.max_dec * C.K + 1  # we handle truncation ourselves
@@ -341,6 +381,9 @@ class ResidualVLAEnv:
         self.inner = _INNER[key]
         self.n_interrupted = 0
         self.vla = get_vla()
+        if self.rlt_ckpt:
+            self.vla.enable_rlt(self.rlt_ckpt)
+            print(f"[vla_residual] rlt_ckpt={self.rlt_ckpt} ({self.split}): states[:, :{FEAT_DIM}] = z_rl", flush=True)
         self.dev = self.inner.device
         self.alpha = self.alpha.to(self.dev)
         sp = self.inner.env.action_space
@@ -478,16 +521,19 @@ class ResidualVLAEnv:
             self.a_base = torch.zeros(B, C.K, ACT_DIM, device=self.dev)
             self.feat = torch.zeros(B, FEAT_DIM, device=self.dev)
             self.feat_raw = torch.zeros(B, FEAT_DIM, device=self.dev)
+            self.zrl = torch.zeros(B, FEAT_DIM, device=self.dev)
             self.qpos = torch.zeros(B, QPOS_DIM, device=self.dev)
         di = idx.to(self.dev)
         self.a_base[di] = acts.to(self.dev)
         self.feat[di] = f.to(self.dev)
         self.feat_raw[di] = self.vla.last_feat_raw.to(self.dev)
+        if self.rlt_ckpt:
+            self.zrl[di] = self.vla.last_z.to(self.dev)
         self.qpos[di] = wobs["states"][di].to(self.dev).float() if len(idx) < B else wobs["states"].to(self.dev).float()
 
     def _obs(self, emask=None):
         B = self.num_envs
-        feat = torch.zeros_like(self.feat) if self.zero_vlm else self.feat
+        feat = torch.zeros_like(self.feat) if self.zero_vlm else (self.zrl if self.rlt_ckpt else self.feat)
         st = torch.cat([feat, self.qpos, (self.a_base / BASE_SCALE.to(self.dev)).reshape(B, -1),
                         (self.dec.float() / self.max_dec)[:, None]], 1)
         out = {"states": st.float()}

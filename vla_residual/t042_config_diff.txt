@@ -1,0 +1,27 @@
+### t022-grpo-s0 (E2) vs t042-rlt-s0 (RLT)
+-      rlt_ckpt: null
++      rlt_ckpt: /workspace/stochrl_t042/stage1/rlt_ckpt.pt
+-      rlt_ckpt: null
++      rlt_ckpt: /workspace/stochrl_t042/stage1/rlt_ckpt.pt
+-    log_path: /outputs/StochRL/runs/t022-grpo-s0/rlinf_logs
++    log_path: /outputs/StochRL/runs/t042-rlt-s0/rlinf_logs
+-    experiment_name: t022-grpo-s0
++    experiment_name: t042-rlt-s0
+### t030-grpo-s1 (E2) vs t042-rlt-s1 (RLT)
+-      rlt_ckpt: null
++      rlt_ckpt: /workspace/stochrl_t042/stage1/rlt_ckpt.pt
+-      rlt_ckpt: null
++      rlt_ckpt: /workspace/stochrl_t042/stage1/rlt_ckpt.pt
+-    log_path: /outputs/StochRL/runs/t030-grpo-s1/rlinf_logs
++    log_path: /outputs/StochRL/runs/t042-rlt-s1/rlinf_logs
+-    experiment_name: t030-grpo-s1
++    experiment_name: t042-rlt-s1
+### t030-grpo-s2 (E2) vs t042-rlt-s2 (RLT)
+-      rlt_ckpt: null
++      rlt_ckpt: /workspace/stochrl_t042/stage1/rlt_ckpt.pt
+-      rlt_ckpt: null
++      rlt_ckpt: /workspace/stochrl_t042/stage1/rlt_ckpt.pt
+-    log_path: /outputs/StochRL/runs/t030-grpo-s2/rlinf_logs
++    log_path: /outputs/StochRL/runs/t042-rlt-s2/rlinf_logs
+-    experiment_name: t030-grpo-s2
++    experiment_name: t042-rlt-s2
