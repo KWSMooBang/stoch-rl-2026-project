@@ -19,6 +19,7 @@ T043 혼합형(GRPO + world model BPTT 보조항) P0 관문: T017 특권 상태 
 T044 시작 상태 은행 curriculum(T017 train snapshot, C0 50% + C1–C4 각 12.5%, 그룹 단위 같은 snapshot) GRPO residual, 상한 4.5 GPU-h, GPU 0, seed-0 GO/STOP — 사람 지시 (2026-11-28).
 선행연구(2026-11-28): frozen VLA + residual + GRPO 조합은 검색 범위에서 없음. 가장 가까운 것은 ReCoVLA(arXiv 2606.09630, frozen π0.5 + VLA latent residual + PPO)와 Foresight Residual RL(arXiv 2607.16506, PPO). 정리 /outputs/StochRL/lit/residual_grpo_prior_work.md
 T045 CRN-GRPO(그룹 안 π0.5 noise 공유) — 1단계 분산 분해 사전 측정 + 2단계 학습(seed-0 GO/STOP), 상한 4.8 GPU-h, GPU 0 — 사람 지시 (2026-11-28).
+T046 residual 탐색 noise 축소: 1단계 초기 log σ sweep(S15/S20/S25/G30/S20G30, 정보 있는 그룹 비율로 선택) → 2단계 GRPO 학습 seed-0 GO/STOP, 상한 5.0 GPU-h, GPU 0 — 사람 지시 (2026-11-29).
 
 ## 현재 (2026-11-19 사람 지시): frozen π0.5(ManiSkill PutOnPlate) + residual RL을 PPO·GRPO·SAC·CrossQ·DAgger로 비교 (T022, GPU 0/1, 상한 10 GPU-h)
 T021은 범위 축소: 알고리즘 smoke(PickCube MLP)와 RLinf 구현 요약까지만.
