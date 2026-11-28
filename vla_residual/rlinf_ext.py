@@ -40,6 +40,26 @@ def _patch_env_cls():
         pass
 
 
+def _log_logstd(model):
+    """T046 (logging only, opt-in via VR_LOG_LOGSTD=1): append the rollout policy's state-free log std to
+    $VR_LOG_DIR/logstd.jsonl whenever it changes (= once per weight sync, i.e. per update)."""
+    import os
+
+    if os.environ.get("VR_LOG_LOGSTD") != "1" or not getattr(model, "independent_std", False):
+        return
+    import json
+    import time
+
+    v = [round(float(x), 6) for x in model.actor_logstd.detach().float().reshape(-1).cpu()]
+    if v == getattr(model, "_vr_last_logstd", None):
+        return
+    model._vr_last_logstd = v
+    n = getattr(model, "_vr_logstd_n", 0)
+    model._vr_logstd_n = n + 1
+    with open(os.path.join(os.environ.get("VR_LOG_DIR", "."), "logstd.jsonl"), "a") as f:
+        f.write(json.dumps(dict(version=n, time=time.time(), logstd=v)) + "\n")
+
+
 def _patch_mlp():
     import torch
     import rlinf.models.embodiment.mlp_policy as mp
@@ -58,7 +78,13 @@ def _patch_mlp():
                     model.actor_mean.weight.zero_()
                     model.actor_mean.bias.zero_()
                 ls = vi.get("init_logstd", None)
-                if ls is not None:
+                if ls is not None and not isinstance(ls, (int, float)):  # T046: per-dimension list
+                    vec = torch.tensor([float(x) for x in ls], dtype=model.actor_logstd.dtype)
+                    assert model.independent_std, "per-dimension init_logstd needs independent_std"
+                    assert vec.numel() == model.actor_logstd.numel(), (
+                        f"init_logstd has {vec.numel()} values, expected {model.actor_logstd.numel()}")
+                    model.actor_logstd.copy_(vec.reshape(model.actor_logstd.shape))
+                elif ls is not None:
                     if model.independent_std:
                         model.actor_logstd.fill_(float(ls))
                     else:  # logstd = lo + 0.5 (hi - lo) (tanh(x) + 1)
@@ -78,6 +104,7 @@ def _patch_mlp():
 
     def predict_action_batch(self, env_obs, *args, **kwargs):
         chunk_actions, result = orig_pred(self, env_obs, *args, **kwargs)
+        _log_logstd(self)
         key = getattr(self, "vr_expert_obs_key", None)
         if key is not None:
             a = env_obs[key].to(chunk_actions.device, chunk_actions.dtype)
