@@ -37,6 +37,8 @@ vla_residual:
     temp: 0.1047
   vhat_score: False        # T048: GRPO score = 1[success] + lambda/16 sum_t p_t (p_t = 1 after success else V_hat_end(s_t)); train only
   vhat_score_lambda: 0.5
+  train_crn: False     # T045: True -> the 8 envs of a GRPO group share the pi0.5 noise (train split only)
+  log_rollouts: False  # T045: True -> $VR_LOG_DIR/rollouts/rNNNN.npz (obs, u, outcome) per train rollout epoch
 init_params:
   id: PutOnPlateInScene25Main-v3
   num_envs: null
