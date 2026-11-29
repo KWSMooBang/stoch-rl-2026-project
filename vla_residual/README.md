@@ -14,4 +14,5 @@ Design, validation and budget: `design_ko.md` (copy of `/outputs/StochRL/t022/de
 - `run_t032.sh e0 <seed>` / `submit_t032.sh` — T032 E0 (GRPO, `vla_residual.zero_vlm=True`: VLM feature block of the
   obs = 0; GPU 0 only). `validate_t032.py` unit test, `analyze_t032.py` paired preservation / recovery analysis;
   see `plan_t032_ko.md`, `t032_config_diff.txt`.
+- `ood_eval.py` / `t047_chain.sh` / `analyze_t047.py` — T047 OOD eval (GPU 1 only, `plan_t047_ko.md`).
 - `submit_chain.sh` — harness submission only when GPU 0/1 is free; resubmits refused runs as `-rN`.

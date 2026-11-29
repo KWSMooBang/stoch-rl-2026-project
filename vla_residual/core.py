@@ -328,13 +328,17 @@ class ResidualVLAEnv:
         if self.zero_vlm:
             print(f"[vla_residual] zero_vlm=True ({self.split}): states[:, :{FEAT_DIM}] = 0", flush=True)
         self.expert_exec = float(vr.get("expert_exec", 0.0))  # 1.0 -> execute expert residual (validation only)
-        ecfg = C.env_cfg(num_envs)
+        # T047 OOD eval: env id / object split of the inner ManiSkill env (defaults = training task, train objects)
+        self.env_id = str(vr.get("env_id", None) or C.ENV_ID)
+        self.obj_set = str(vr.get("obj_set", None) or "train")
+        ecfg = C.env_cfg(num_envs, obj_set=self.obj_set)
+        ecfg.init_params.id = self.env_id
         ecfg.max_episode_steps = self.max_dec * C.K + 1  # we handle truncation ourselves
         ecfg.init_params.max_episode_steps = self.max_dec * C.K + 1
         ecfg.max_steps_per_rollout_epoch = self.max_dec * C.K + 1
         # One ManiSkill scene per process and size: RLinf runs train rollouts and evaluation sequentially, and a second
         # scene costs ~5-6 GB of renderer memory. Ownership is tracked so a wrapper notices when the other one used it.
-        key = num_envs
+        key = num_envs if (self.env_id == C.ENV_ID and self.obj_set == "train") else (num_envs, self.env_id, self.obj_set)
         if key not in _INNER:
             _INNER[key] = self._build_inner(ecfg, num_envs)
             _INNER[key]._vr_owner = None
@@ -347,8 +351,14 @@ class ResidualVLAEnv:
         self.lo = torch.as_tensor(sp.low[0], device=self.dev).float()
         self.hi = torch.as_tensor(sp.high[0], device=self.dev).float()
         self.total = int(self.inner.env.unwrapped.total_num_trials)
-        held, excl = heldout_episodes(self.total, int(vr.get("n_eval", N_EVAL_DEFAULT)))
-        self.heldout = torch.tensor(held)
+        if vr.get("eval_eids", None) is not None:  # T047: explicit fixed eval id list (OOD envs have other id spaces)
+            assert self.split == "eval", "eval_eids is only valid for the eval split"
+            self.heldout = torch.tensor([int(e) for e in vr.eval_eids], dtype=torch.long)
+            assert int(self.heldout.max()) < self.total, f"eval id {int(self.heldout.max())} >= total {self.total}"
+            excl = []
+        else:
+            held, excl = heldout_episodes(self.total, int(vr.get("n_eval", N_EVAL_DEFAULT)))
+            self.heldout = torch.tensor(held)
         self.excluded = set(excl)
         self.eval_cursor = 0
         self.gen = torch.Generator().manual_seed(1000003 * self.seed + (7 if self.split == "eval" else 0))
