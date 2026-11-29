@@ -18,6 +18,12 @@ Observation "states" (float32, dim OBS_DIM):
 Reward: sparse success. Train: +1 on the decision in which success first becomes true, terminated=True (no bootstrap).
         Truncation after T=16 decisions (80 sim steps) -> truncated=True (bootstrap where the algorithm does).
 Eval:   ignore_terminations=True -> every episode runs 16 decisions; success_once / success_at_end recorded.
+T048 V_hat score (cfg.vla_residual.vhat_score=True, lambda = vhat_score_lambda, train split only): the GRPO episode
+        score becomes  R = 1[success] + lambda/16 sum_{t=1..16} p_t,  p_t = 1 if success happened before decision t,
+        else V_hat_end(s_t) (frozen T036 predictor on the decision-t state, feat_raw; no extra forward). RLinf scores
+        an episode by the undiscounted reward sum up to the first done, so the env pays lambda/16 * V_hat_end(s_t)
+        at every decision and, on the success decision k, additionally 1 + lambda/16 * (16 - k) (the absorbing p = 1
+        tail). Eval split: rewards unchanged, V_hat_end / p logged per episode. Off -> code path not taken (E2).
 Episode ids: train ids are drawn uniformly from all 802,816 ids minus the held-out set; eval ids are the fixed
         held-out list (T020 test episodes, first N_EVAL), assigned to env slots block by block.
 """
@@ -405,6 +411,19 @@ class ResidualVLAEnv:
             self.gs_sum = torch.zeros(B, device=self.dev)  # mean_dims |g tanh u|
             self.prev_now = torch.zeros(B, dtype=torch.bool, device=self.dev)  # success flag at the decision state
             print(f"[vla_residual] gate {self.gate} ({self.split})", flush=True)
+        # T048 V_hat score (see module docstring). Train: reward shaping of the GRPO score; eval: logging only.
+        self.vscore = None
+        if bool(vr.get("vhat_score", False)):
+            from vla_residual.gate import PRED_ROOT
+            from vla_residual.potential import Potential
+
+            self.vscore = dict(lam=float(vr.get("vhat_score_lambda", 0.5)))
+            self.vs_pot = Potential("vla", device=self.dev, root=PRED_ROOT["end"])
+            self.vs_psum = torch.zeros(B, device=self.dev)   # sum_t p_t (tail of 1s added on the success decision)
+            self.vs_vsum = torch.zeros(B, device=self.dev)   # sum of V_hat_end over the episode's active decisions
+            self.vs_n = torch.zeros(B, dtype=torch.long, device=self.dev)
+            self.vs_ended = torch.zeros(B, dtype=torch.bool, device=self.dev)
+            print(f"[vla_residual] vhat_score {self.vscore} ({self.split})", flush=True)
         self._t0 = __import__("time").time()
 
     def _log(self, name, rows):
@@ -569,6 +588,10 @@ class ResidualVLAEnv:
             for t in (self.g_sum, self.v_sum, self.s_sum, self.gs_sum):
                 t[mask] = 0
             self.prev_now[mask] = False
+        if self.vscore is not None:
+            for t in (self.vs_psum, self.vs_vsum, self.vs_n):
+                t[mask] = 0
+            self.vs_ended[mask] = False
         self._obs_cache = self._obs(mask)
         return {k: v.clone() for k, v in self._obs_cache.items()}, {}
 
@@ -619,6 +642,9 @@ class ResidualVLAEnv:
                                   v=round(float(v[i]), 5), g=round(float(g[i]), 5),
                                   ever=bool(self.success_once[i]), now=bool(self.prev_now[i]),
                                   s_abs=round(float(s[i].abs().mean()), 5)) for i in range(len(g))]
+        if self.vscore is not None:  # decision-t state (pre-action), before the sim step and success update
+            vs_v = self.vs_pot(feat_raw=self.feat_raw)
+            vs_p = torch.where(self.success_once, torch.ones_like(vs_v), vs_v)
         if self.expert_exec > 0:  # validation: hand-coded residual (expert - base, clipped to alpha)
             delta = self.alpha * ((self._a_exp - self.a_base.mean(1)) / self.alpha).clamp(-1, 1)
         if self.vr.get("expert_only", False):  # validation: expert alone (no base)
@@ -651,6 +677,8 @@ class ResidualVLAEnv:
             term = newly.clone()
         trunc = (self.dec >= self.max_dec) & ~term
         dones = term | trunc
+        if self.vscore is not None:
+            reward = self._vhat_score(reward, term, dones, vs_v, vs_p)
         # base chunk + features for the post-step obs of every slot (before shaping: Phi(s') needs them)
         self._make_obs(wobs)
         if self.pbrs is not None:
@@ -663,7 +691,7 @@ class ResidualVLAEnv:
         if self.split == "eval":
             self._log("eval_episodes.jsonl", [dict(eval=self.eval_count, eid=int(self.eids[i]),
                                                    success_once=bool(self.success_once[i]),
-                                                   success_at_end=bool(succ_end[i])) for i in fin])
+                                                   success_at_end=bool(succ_end[i]), **self._vs_row(i)) for i in fin])
         else:
             gx = (lambda i: {}) if self.gate is None else (lambda i: dict(
                 g_mean=round(float(self.g_sum[i] / max(int(self.dec[i]), 1)), 5),
@@ -676,7 +704,7 @@ class ResidualVLAEnv:
                 phi_next_end=round(float(rinfo["phi_next"][i]), 5), r_end=round(float(reward[i]), 5),
                 term=bool(term[i]), res_abs=round(float(self.res_abs[i] / max(int(self.dec[i]), 1)), 5)))
             self._log("train_episodes.jsonl", [dict(eid=int(self.eids[i]), success_once=bool(self.success_once[i]),
-                                                    dec=int(self.dec[i]), **ext(i), **gx(i))
+                                                    dec=int(self.dec[i]), **ext(i), **gx(i), **self._vs_row(i))
                                                for i in fin if not self._logged[i]])
             for i in fin:
                 self._logged[i] = True
@@ -695,6 +723,28 @@ class ResidualVLAEnv:
         self._obs_cache = {k: v.clone() for k, v in obs.items()}
         rew = reward[:, None]
         return [obs], rew, term[:, None], trunc[:, None], [infos]
+
+    def _vhat_score(self, reward, term, dones, v, p):
+        """T048: called right after the sparse reward of the decision is known (self.dec already incremented).
+        Train: r_t = 1[newly] + lambda/T * (p_t + 1[success at this decision] * (T - k)), only while the episode is
+        active (steps after the first done get the sparse reward, which is 0 there). Eval: reward unchanged."""
+        active = ~self.vs_ended
+        z = torch.zeros_like(v)
+        fill = torch.where(term & active, (self.max_dec - self.dec).float(), z)
+        self.vs_psum += torch.where(active, p, z) + fill
+        self.vs_vsum += torch.where(active, v, z)
+        self.vs_n += active.long()
+        self.vs_ended |= dones
+        if self.split != "train":
+            return reward
+        return reward + torch.where(active, (self.vscore["lam"] / self.max_dec) * (p + fill), z)
+
+    def _vs_row(self, i):
+        if self.vscore is None:
+            return {}
+        pm = float(self.vs_psum[i]) / self.max_dec
+        return dict(vs_p=round(pm, 6), vs_v=round(float(self.vs_vsum[i]) / max(int(self.vs_n[i]), 1), 6),
+                    vs_score=round(float(self.success_once[i]) + self.vscore["lam"] * pm, 6))
 
     def potential(self):
         return self.pot(feat_raw=self.feat_raw, qpos=self.qpos, dec=self.dec)
