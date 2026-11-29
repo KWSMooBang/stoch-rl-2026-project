@@ -26,6 +26,10 @@ T048 V_hat score (cfg.vla_residual.vhat_score=True, lambda = vhat_score_lambda, 
         tail). Eval split: rewards unchanged, V_hat_end / p logged per episode. Off -> code path not taken (E2).
 Episode ids: train ids are drawn uniformly from all 802,816 ids minus the held-out set; eval ids are the fixed
         held-out list (T020 test episodes, first N_EVAL), assigned to env slots block by block.
+T049 max-V score (vhat_score=True and vhat_score_mode="max"; lambda unused): R = 1 if success else
+        max_{t=1..16} V_hat_end(s_t). The env pays the running-max increment M_t - M_{t-1} (M_0 = 0, V_hat >= 0) at
+        every active decision, and 1 - M_{k-1} on the success decision k, so the undiscounted sum up to the first
+        done is exactly R (V_hat_end floored to a 2^-20 grid so the float32 sum is exact). Eval split: rewards unchanged, max V_hat_end over the 16 decisions logged (vs_vmax).
 """
 from __future__ import annotations
 
@@ -35,6 +39,8 @@ from pathlib import Path
 
 import numpy as np
 import torch
+
+VMAX_Q = float(2 ** 20)  # T049 max-V score: V_hat_end quantization grid (exact float32 sums)
 
 REPO = Path(__file__).resolve().parents[1]
 if str(REPO) not in sys.path:
@@ -429,7 +435,9 @@ class ResidualVLAEnv:
             from vla_residual.gate import PRED_ROOT
             from vla_residual.potential import Potential
 
-            self.vscore = dict(lam=float(vr.get("vhat_score_lambda", 0.5)))
+            self.vscore = dict(lam=float(vr.get("vhat_score_lambda", 0.5)), mode=str(vr.get("vhat_score_mode", "mean")))
+            assert self.vscore["mode"] in ("mean", "max"), self.vscore
+            self.vs_vmax = torch.zeros(B, device=self.dev)   # T049: running max of V_hat_end over active decisions
             self.vs_pot = Potential("vla", device=self.dev, root=PRED_ROOT["end"])
             self.vs_psum = torch.zeros(B, device=self.dev)   # sum_t p_t (tail of 1s added on the success decision)
             self.vs_vsum = torch.zeros(B, device=self.dev)   # sum of V_hat_end over the episode's active decisions
@@ -613,7 +621,7 @@ class ResidualVLAEnv:
                 t[mask] = 0
             self.prev_now[mask] = False
         if self.vscore is not None:
-            for t in (self.vs_psum, self.vs_vsum, self.vs_n):
+            for t in (self.vs_psum, self.vs_vsum, self.vs_n, self.vs_vmax):
                 t[mask] = 0
             self.vs_ended[mask] = False
         self._obs_cache = self._obs(mask)
@@ -762,8 +770,7 @@ class ResidualVLAEnv:
             rb["done_dec"][first] = self.dec.cpu()[first]
             rb["once"] = self.success_once.cpu().clone()
             if self.vscore is not None:  # T048: the GRPO score of every slot (frozen after its first done)
-                rb["score"] = (self.success_once.float()
-                               + self.vscore["lam"] * self.vs_psum / self.max_dec).cpu().clone()
+                rb["score"] = self._vs_score_vec().cpu().clone()
             if bool((rb["done_dec"] >= 0).all()) and int(self.dec.min()) >= self.max_dec:
                 self._dump_rollout()
         if dones.any() and self.auto_reset:
@@ -787,6 +794,8 @@ class ResidualVLAEnv:
         active (steps after the first done get the sparse reward, which is 0 there). Eval: reward unchanged."""
         active = ~self.vs_ended
         z = torch.zeros_like(v)
+        if self.vscore.get("mode", "mean") == "max":
+            return self._vmax_score(reward, term, dones, v, active, z)
         fill = torch.where(term & active, (self.max_dec - self.dec).float(), z)
         self.vs_psum += torch.where(active, p, z) + fill
         self.vs_vsum += torch.where(active, v, z)
@@ -796,9 +805,34 @@ class ResidualVLAEnv:
             return reward
         return reward + torch.where(active, (self.vscore["lam"] / self.max_dec) * (p + fill), z)
 
+    def _vmax_score(self, reward, term, dones, v, active, z):
+        """T049: R = 1[success] or max_t V_hat_end(s_t). Train: active non-success decision pays M_t - M_{t-1};
+        the success decision k pays 1 - M_{k-1} (sparse 1 already in reward); after the first done: sparse (0)."""
+        # V_hat_end is floored to the 2^-20 grid (|change| < 1e-6, stays < 1): increments and 1 - M are then exact in
+        # float32, so RLinf's sum is exactly R (success = 1.0 bitwise -> all-success groups keep advantage exactly 0).
+        v = torch.floor(v.float().clamp(0, 1) * VMAX_Q) / VMAX_Q
+        m_old = self.vs_vmax.clone()
+        self.vs_vmax = torch.where(active, torch.maximum(m_old, v), m_old)
+        self.vs_vsum += torch.where(active, v, z)
+        self.vs_n += active.long()
+        self.vs_ended |= dones
+        if self.split != "train":
+            return reward
+        bonus = torch.where(term, -m_old, self.vs_vmax - m_old)
+        return reward + torch.where(active, bonus, z)
+
+    def _vs_score_vec(self):
+        if self.vscore.get("mode", "mean") == "max":
+            return torch.where(self.success_once, torch.ones_like(self.vs_vmax), self.vs_vmax)
+        return self.success_once.float() + self.vscore["lam"] * self.vs_psum / self.max_dec
+
     def _vs_row(self, i):
         if self.vscore is None:
             return {}
+        if self.vscore.get("mode", "mean") == "max":
+            return dict(vs_vmax=round(float(self.vs_vmax[i]), 6),
+                        vs_v=round(float(self.vs_vsum[i]) / max(int(self.vs_n[i]), 1), 6),
+                        vs_score=round(float(self._vs_score_vec()[i]), 6))
         pm = float(self.vs_psum[i]) / self.max_dec
         return dict(vs_p=round(pm, 6), vs_v=round(float(self.vs_vsum[i]) / max(int(self.vs_n[i]), 1), 6),
                     vs_score=round(float(self.success_once[i]) + self.vscore["lam"] * pm, 6))
