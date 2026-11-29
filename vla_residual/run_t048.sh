@@ -11,7 +11,7 @@
 set -uo pipefail
 COND=${1:?cond}; SEED=${2:?seed}; shift 2
 HERE=$(cd "$(dirname "$0")" && pwd); WT=$(dirname "$HERE")
-# T048 GPU: physical GPU 0 only (task spec 2026-11-29). T048_GPU=1 only after human confirmation of the L1 GPU-1 request.
+# T048 GPU: physical GPU 0 only (task spec 2026-11-29). T048_GPU=1: human confirmed 2026-11-29 (GPU 0 blocked externally).
 T048_GPU=${T048_GPU:-0}
 if [ "${CUDA_VISIBLE_DEVICES:-none}" != "$T048_GPU" ]; then
   echo "[t048] REFUSE: CUDA_VISIBLE_DEVICES='${CUDA_VISIBLE_DEVICES:-}' (allowed: $T048_GPU)"; exit 3
