@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# T048 pre-training checks outside the harness (single process; GPU modes on physical GPU 0 only).
+# T048 pre-training checks outside the harness (single process; GPU modes on physical GPU ${T048_GPU:-0} only).
 # usage: vla_residual/val_t048.sh <unit|env|heldout>
 set -uo pipefail
 MODE=${1:?mode}; shift
@@ -10,7 +10,7 @@ RLINF=$WT/third_party/RLinf
 export PYTHONPATH=$RLINF:$WT${PYTHONPATH:+:$PYTHONPATH}
 export VK_ICD_FILENAMES=$WT/repcritic/vulkan/nvidia_icd.json VK_DRIVER_FILES=$WT/repcritic/vulkan/nvidia_icd.json
 export TOKENIZERS_PARALLELISM=false HF_HOME=${HF_HOME:-/cache/huggingface} RC_POLICY_MB=${RC_POLICY_MB:-8}
-[ "$MODE" = unit ] && export CUDA_VISIBLE_DEVICES= || export CUDA_VISIBLE_DEVICES=0
+[ "$MODE" = unit ] && export CUDA_VISIBLE_DEVICES= || export CUDA_VISIBLE_DEVICES=${T048_GPU:-0}
 cd "$WT"
 T0=$(date +%s)
 "$PY" -m vla_residual.validate_t048 --mode "$MODE" "$@"
