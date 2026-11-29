@@ -23,6 +23,7 @@ T046 residual 탐색 noise 축소: 1단계 초기 log σ sweep(S15/S20/S25/G30/S
 T047 OOD 변형 평가(B0, PPO s0 재학습, PPO-hold s0, GRPO 3 seed × ID + Vision3/Semantic3/Execution2), 상한 5.0 GPU-h, **GPU 1** — 사람 지시 (2026-11-29). PPO sparse checkpoint는 11-23 정리로 삭제돼 재학습.
 T048 V̂_end 자체를 progress 점수로 쓰는 GRPO(R = 1[성공] + 0.5·평균 p_t, 성공 뒤 p=1), 상한 4.5 GPU-h, GPU 1(11-29 사람 지시로 0→1), seed-0 GO/STOP — 사람 지시 (2026-11-29). 학습량 3배 GRPO는 보류.
 T049 실패 episode 점수 = max_t V̂_end (성공 1), 사람 제시 구조 그대로(계수·평활화 없음), 상한 4.5 GPU-h, GPU 0 또는 1, seed-0 GO/STOP — 사람 지시 (2026-11-29).
+T050 보고서용 정식 run: residual GRPO·PPO 각 300k step(66 업데이트) × seed 3, 11 업데이트마다 평가 + 최종 256 episode, B0 재측정. 상한 18 GPU-h, GPU 0 또는 1 — 사람 지시 "각각 300k step 돌리자" (2026-11-29; seed 3개는 L1 가정).
 
 ## 현재 (2026-11-19 사람 지시): frozen π0.5(ManiSkill PutOnPlate) + residual RL을 PPO·GRPO·SAC·CrossQ·DAgger로 비교 (T022, GPU 0/1, 상한 10 GPU-h)
 T021은 범위 축소: 알고리즘 smoke(PickCube MLP)와 RLinf 구현 요약까지만.
