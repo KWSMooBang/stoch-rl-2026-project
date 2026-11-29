@@ -29,7 +29,7 @@ export TOKENIZERS_PARALLELISM=false HF_HOME=${HF_HOME:-/cache/huggingface}
 # NOTE: no expandable_segments (breaks CUDA IPC between Ray workers: pidfd_getfd not permitted)
 export RC_POLICY_MB=${RC_POLICY_MB:-8}   # pi0.5 micro-batch (activation memory; whole-GPU peak ~19-21 GB at 16)
 export RAY_DEDUP_LOGS=0 HYDRA_FULL_ERROR=1
-export RAY_TMPDIR=/tmp/ray_t022_${RUN_ID}
+export RAY_TMPDIR=/tmp/ray_t022_${RUN_ID}${VR_TMP_SUFFIX:-}
 CFGDIR=$HERE/configs; CFG=t022_$ALGO
 
 COMMON=(
@@ -76,9 +76,9 @@ echo "[t022] ray head $RAY_ADDRESS pid=$RAYPID"
 
 date +%s > "$RUN_DIR/t_start"
 cd "$RLINF"
-"$PY" "$EMBODIED_PATH/train_embodied_agent.py" --config-path "$CFGDIR" --config-name "$CFG" "${COMMON[@]}" "$@"
+"$PY" "${VR_ENTRY:-$EMBODIED_PATH/train_embodied_agent.py}" --config-path "$CFGDIR" --config-name "$CFG" "${COMMON[@]}" "$@"
 RC=$?
 date +%s > "$RUN_DIR/t_end"
 kill $SAMPLER 2>/dev/null
-"$PY" "$HERE/make_metrics.py" --run_dir "$RUN_DIR" --algo "$ALGO" --seed "$SEED" --cfg "$CFGDIR/$CFG.yaml" --rc $RC || true
+[ -n "${VR_SKIP_METRICS:-}" ] || "$PY" "$HERE/make_metrics.py" --run_dir "$RUN_DIR" --algo "$ALGO" --seed "$SEED" --cfg "$CFGDIR/$CFG.yaml" --rc $RC || true
 exit $RC

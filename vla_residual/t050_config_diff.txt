@@ -1,0 +1,140 @@
+# T050 composed-config diff: existing run (its t022_overrides.txt) vs T050 run of the same algo/seed.
+# Expected differences: runner.max_epochs 27->66, val_check_interval 9->11, save_interval 27->11,
+# plus run bookkeeping (log_path, experiment_name, GPU placement index).
+### t022-grpo-s0 (t022_grpo) vs t050-grpo-s0
+--- t022-grpo-s0
++++ t050-grpo-s0
+@@ -135,3 +135,3 @@
+-    actor: 0
+-    env: 0
+-    rollout: 0
++    actor: 1
++    env: 1
++    rollout: 1
+@@ -141 +141 @@
+-    log_path: /outputs/StochRL/runs/t022-grpo-s0/rlinf_logs
++    log_path: /outputs/StochRL/runs/t050-grpo-s0/rlinf_logs
+@@ -143 +143 @@
+-    experiment_name: t022-grpo-s0
++    experiment_name: t050-grpo-s0
+@@ -146 +146 @@
+-  max_epochs: 27
++  max_epochs: 66
+@@ -149,2 +149,2 @@
+-  val_check_interval: 9
+-  save_interval: 27
++  val_check_interval: 11
++  save_interval: 11
+### t030-grpo-s1 (t022_grpo) vs t050-grpo-s1
+--- t030-grpo-s1
++++ t050-grpo-s1
+@@ -135,3 +135,3 @@
+-    actor: 0
+-    env: 0
+-    rollout: 0
++    actor: 1
++    env: 1
++    rollout: 1
+@@ -141 +141 @@
+-    log_path: /outputs/StochRL/runs/t030-grpo-s1/rlinf_logs
++    log_path: /outputs/StochRL/runs/t050-grpo-s1/rlinf_logs
+@@ -143 +143 @@
+-    experiment_name: t030-grpo-s1
++    experiment_name: t050-grpo-s1
+@@ -146 +146 @@
+-  max_epochs: 27
++  max_epochs: 66
+@@ -149,2 +149,2 @@
+-  val_check_interval: 9
+-  save_interval: 27
++  val_check_interval: 11
++  save_interval: 11
+### t030-grpo-s2 (t022_grpo) vs t050-grpo-s2
+--- t030-grpo-s2
++++ t050-grpo-s2
+@@ -135,3 +135,3 @@
+-    actor: 0
+-    env: 0
+-    rollout: 0
++    actor: 1
++    env: 1
++    rollout: 1
+@@ -141 +141 @@
+-    log_path: /outputs/StochRL/runs/t030-grpo-s2/rlinf_logs
++    log_path: /outputs/StochRL/runs/t050-grpo-s2/rlinf_logs
+@@ -143 +143 @@
+-    experiment_name: t030-grpo-s2
++    experiment_name: t050-grpo-s2
+@@ -146 +146 @@
+-  max_epochs: 27
++  max_epochs: 66
+@@ -149,2 +149,2 @@
+-  val_check_interval: 9
+-  save_interval: 27
++  val_check_interval: 11
++  save_interval: 11
+### t022-ppo-s0 (t022_ppo) vs t050-ppo-s0
+--- t022-ppo-s0
++++ t050-ppo-s0
+@@ -141 +141 @@
+-    log_path: /outputs/StochRL/runs/t022-ppo-s0/rlinf_logs
++    log_path: /outputs/StochRL/runs/t050-ppo-s0/rlinf_logs
+@@ -143 +143 @@
+-    experiment_name: t022-ppo-s0
++    experiment_name: t050-ppo-s0
+@@ -146 +146 @@
+-  max_epochs: 27
++  max_epochs: 66
+@@ -149,2 +149,2 @@
+-  val_check_interval: 9
+-  save_interval: 27
++  val_check_interval: 11
++  save_interval: 11
+### t022-ppo-s1 (t022_ppo) vs t050-ppo-s1
+--- t022-ppo-s1
++++ t050-ppo-s1
+@@ -135,3 +135,3 @@
+-    actor: 0
+-    env: 0
+-    rollout: 0
++    actor: 1
++    env: 1
++    rollout: 1
+@@ -141 +141 @@
+-    log_path: /outputs/StochRL/runs/t022-ppo-s1/rlinf_logs
++    log_path: /outputs/StochRL/runs/t050-ppo-s1/rlinf_logs
+@@ -143 +143 @@
+-    experiment_name: t022-ppo-s1
++    experiment_name: t050-ppo-s1
+@@ -146 +146 @@
+-  max_epochs: 27
++  max_epochs: 66
+@@ -149,2 +149,2 @@
+-  val_check_interval: 9
+-  save_interval: 27
++  val_check_interval: 11
++  save_interval: 11
+### t030-ppo-s2 (t022_ppo) vs t050-ppo-s2
+--- t030-ppo-s2
++++ t050-ppo-s2
+@@ -135,3 +135,3 @@
+-    actor: 0
+-    env: 0
+-    rollout: 0
++    actor: 1
++    env: 1
++    rollout: 1
+@@ -141 +141 @@
+-    log_path: /outputs/StochRL/runs/t030-ppo-s2/rlinf_logs
++    log_path: /outputs/StochRL/runs/t050-ppo-s2/rlinf_logs
+@@ -143 +143 @@
+-    experiment_name: t030-ppo-s2
++    experiment_name: t050-ppo-s2
+@@ -146 +146 @@
+-  max_epochs: 27
++  max_epochs: 66
+@@ -149,2 +149,2 @@
+-  val_check_interval: 9
+-  save_interval: 27
++  val_check_interval: 11
++  save_interval: 11
