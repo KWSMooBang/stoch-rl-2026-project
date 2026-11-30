@@ -30,6 +30,10 @@ T049 max-V score (vhat_score=True and vhat_score_mode="max"; lambda unused): R =
         max_{t=1..16} V_hat_end(s_t). The env pays the running-max increment M_t - M_{t-1} (M_0 = 0, V_hat >= 0) at
         every active decision, and 1 - M_{k-1} on the success decision k, so the undiscounted sum up to the first
         done is exactly R (V_hat_end floored to a 2^-20 grid so the float32 sum is exact). Eval split: rewards unchanged, max V_hat_end over the 16 decisions logged (vs_vmax).
+T052 distance progress (privileged sim state; never in "states"): p(s) = dist_progress(...) at decision boundaries.
+        score_mode="dist_final" (GRPO, train split): R = 1 on success, 0.5 p(s_T) on failure; the env pays 0.5 p(s_T)
+        on the truncation decision of an active episode. pbrs.potential="dist" (PPO): Phi = p in the T024 PBRS path.
+        dist_log=True: per-episode p logging only (eval split rewards are never changed).
 """
 from __future__ import annotations
 
@@ -203,6 +207,40 @@ def priv_state(env):
     on_target = base.episode_stats["src_on_target"] if "src_on_target" in base.episode_stats else torch.zeros_like(grasp)
     return dict(carrot=cb, plate=pb, ee=ee, grasp=grasp, fingers=fingers, on_target=on_target.bool(),
                 carrot_w=cp, plate_w=pp, yaw_err=yaw_err, elong=elong)
+
+
+TCP_LINK = "ee_gripper_link"  # WidowX250SBridgeDatasetFlatTable arm controller ee_link (the agent has no .tcp)
+
+
+def dist_progress(env):
+    """T052 privileged geometric progress of the current sim state (pre-registered, RLinf Panda dense reward without
+    the success term, / 3):  p = [(1 - tanh(10 d_tcp)) + g + g (1 - tanh(10 d_xy))] / 3  in [0, 1).
+      d_tcp = ||carrot - TCP|| (m, world frame; TCP = TCP_LINK pose), d_xy = carrot-plate xy distance (m, world),
+      g = agent.is_grasping(selected carrot) now (= evaluate()'s per-step is_src_obj_grasped, not the episode OR).
+    Selected actors: objs_carrot[carrot_names[select_carrot_ids]], objs_plate[plate_names[select_plate_ids]] (as
+    evaluate()). xy_ok = evaluate()'s xy_flag (d_xy <= max plate bbox half-size + 0.01). Read-only: no sim step."""
+    base = env.env.unwrapped
+    E, dev = base.num_envs, base.device
+    cp = torch.zeros(E, 3, device=dev)
+    pp = torch.zeros(E, 3, device=dev)
+    g = torch.zeros(E, dtype=torch.bool, device=dev)
+    for idx, name in enumerate(base.carrot_names):
+        sel = base.select_carrot_ids == idx
+        if bool(sel.any()):
+            obj = base.objs_carrot[name]
+            cp = torch.where(sel[:, None], obj.pose.p, cp)
+            g = torch.where(sel, base.agent.is_grasping(obj), g)
+    for idx, name in enumerate(base.plate_names):
+        sel = base.select_plate_ids == idx
+        if bool(sel.any()):
+            pp = torch.where(sel[:, None], base.objs_plate[name].pose.p, pp)
+    tcp = base.agent.robot.links_map[TCP_LINK].pose.p
+    d_tcp = torch.linalg.norm(cp - tcp, dim=1)
+    d_xy = torch.linalg.norm(cp[:, :2] - pp[:, :2], dim=1)
+    gf = g.float()
+    p = ((1 - torch.tanh(10 * d_tcp)) + gf + gf * (1 - torch.tanh(10 * d_xy))) / 3
+    xy_ok = d_xy <= (base.plate_bbox_world / 2).max(dim=1).values + 0.01
+    return dict(p=p.float(), d_tcp=d_tcp, d_xy=d_xy, g=g, xy_ok=xy_ok, carrot=cp, plate=pp, tcp=tcp)
 
 
 class ScriptedExpert:
@@ -401,8 +439,9 @@ class ResidualVLAEnv:
 
             self.pbrs = dict(potential=str(pb.potential), beta=float(pb.beta), gamma=float(pb.gamma),
                              phi_term=float(pb.get("phi_term", 1.0)))
-            self.pot = Potential(self.pbrs["potential"], device=self.dev)
-            self.phi = torch.zeros(B, device=self.dev)
+            # T052: "dist" = privileged geometric progress dist_progress(...)["p"] (no predictor)
+            self.pot = None if self.pbrs["potential"] == "dist" else Potential(self.pbrs["potential"], device=self.dev)
+            self.phi =torch.zeros(B, device=self.dev)
             self.ended = torch.zeros(B, dtype=torch.bool, device=self.dev)
             self.shp_sum = torch.zeros(B, device=self.dev)
             self.shp_abs = torch.zeros(B, device=self.dev)
@@ -444,6 +483,19 @@ class ResidualVLAEnv:
             self.vs_n = torch.zeros(B, dtype=torch.long, device=self.dev)
             self.vs_ended = torch.zeros(B, dtype=torch.bool, device=self.dev)
             print(f"[vla_residual] vhat_score {self.vscore} ({self.split})", flush=True)
+        # T052 distance score (GRPO): score_mode "none" (default, E2: code path not taken) | "dist_final":
+        # train split R = 1 on success, 0.5 * p(s_T) on failure (s_T = state after the last decision); eval: log only.
+        self.score_mode = str(vr.get("score_mode", "none"))
+        assert self.score_mode in ("none", "dist_final"), self.score_mode
+        assert not (self.score_mode != "none" and self.vscore is not None), "score_mode and vhat_score are exclusive"
+        # Progress tracker (logging; also the payout source): on for dist score, dist PBRS, or vla_residual.dist_log.
+        self.dprog = (self.score_mode != "none" or bool(vr.get("dist_log", False))
+                      or (self.pbrs is not None and self.pbrs["potential"] == "dist"))
+        if self.dprog:
+            self.dp = {k: torch.zeros(B, device=self.dev) for k in
+                       ("p0", "pT", "pmax", "psum", "dxyT", "dtcpT", "gT", "xyT", "gever", "n")}
+            self.dp_ended = torch.zeros(B, dtype=torch.bool, device=self.dev)
+            print(f"[vla_residual] dist progress on (score_mode={self.score_mode}) ({self.split})", flush=True)
         self._t0 = __import__("time").time()
 
     def _log(self, name, rows):
@@ -624,6 +676,11 @@ class ResidualVLAEnv:
             for t in (self.vs_psum, self.vs_vsum, self.vs_n, self.vs_vmax):
                 t[mask] = 0
             self.vs_ended[mask] = False
+        if self.dprog:
+            self.dp_ended[mask] = False
+            for k in self.dp:
+                self.dp[k][mask] = 0
+            self._dp_update(dist_progress(self.inner), mask)
         self._obs_cache = self._obs(mask)
         if self.log_rollouts and len(idx) == B:
             self._rb = dict(states=[], u=[], eids=self.eids.clone(), rollout=self.train_rollout,
@@ -735,6 +792,15 @@ class ResidualVLAEnv:
         dones = term | trunc
         if self.vscore is not None:
             reward = self._vhat_score(reward, term, dones, vs_v, vs_p)
+        if self.dprog:  # state after this decision's K sim steps (before any auto-reset)
+            prog = dist_progress(self.inner)
+            act = ~self.dp_ended
+            self._dp_update(prog, act)
+            self.dp_ended |= dones
+            if self.score_mode == "dist_final" and self.split == "train":
+                # failure = truncation of an active episode after the last decision: pay 0.5 p(s_T) once; success pays
+                # the sparse 1 only. RLinf's undiscounted sum to the first done is then exactly R (one nonzero term).
+                reward = reward + torch.where(act & trunc, 0.5 * prog["p"], torch.zeros_like(reward))
         # base chunk + features for the post-step obs of every slot (before shaping: Phi(s') needs them)
         self._make_obs(wobs)
         if self.pbrs is not None:
@@ -747,7 +813,8 @@ class ResidualVLAEnv:
         if self.split == "eval":
             self._log("eval_episodes.jsonl", [dict(eval=self.eval_count, eid=int(self.eids[i]),
                                                    success_once=bool(self.success_once[i]),
-                                                   success_at_end=bool(succ_end[i]), **self._vs_row(i)) for i in fin])
+                                                   success_at_end=bool(succ_end[i]), **self._vs_row(i), **self._dp_row(i))
+                                                   for i in fin])
         else:
             gx = (lambda i: {}) if self.gate is None else (lambda i: dict(
                 g_mean=round(float(self.g_sum[i] / max(int(self.dec[i]), 1)), 5),
@@ -760,7 +827,8 @@ class ResidualVLAEnv:
                 phi_next_end=round(float(rinfo["phi_next"][i]), 5), r_end=round(float(reward[i]), 5),
                 term=bool(term[i]), res_abs=round(float(self.res_abs[i] / max(int(self.dec[i]), 1)), 5)))
             self._log("train_episodes.jsonl", [dict(eid=int(self.eids[i]), success_once=bool(self.success_once[i]),
-                                                    dec=int(self.dec[i]), **ext(i), **gx(i), **self._vs_row(i))
+                                                    dec=int(self.dec[i]), **ext(i), **gx(i), **self._vs_row(i),
+                                                    **self._dp_row(i))
                                                for i in fin if not self._logged[i]])
             for i in fin:
                 self._logged[i] = True
@@ -771,6 +839,9 @@ class ResidualVLAEnv:
             rb["once"] = self.success_once.cpu().clone()
             if self.vscore is not None:  # T048: the GRPO score of every slot (frozen after its first done)
                 rb["score"] = self._vs_score_vec().cpu().clone()
+            elif self.score_mode == "dist_final":  # T052: GRPO score (final once every slot is done)
+                rb["score"] = torch.where(self.success_once, torch.ones_like(self.dp["pT"]),
+                                          0.5 * self.dp["pT"]).cpu().clone()
             if bool((rb["done_dec"] >= 0).all()) and int(self.dec.min()) >= self.max_dec:
                 self._dump_rollout()
         if dones.any() and self.auto_reset:
@@ -837,7 +908,34 @@ class ResidualVLAEnv:
         return dict(vs_p=round(pm, 6), vs_v=round(float(self.vs_vsum[i]) / max(int(self.vs_n[i]), 1), 6),
                     vs_score=round(float(self.success_once[i]) + self.vscore["lam"] * pm, 6))
 
+    def _dp_update(self, prog, m):
+        """T052 tracker: record p etc. of the current state for slots m (reset: initial state -> also p0)."""
+        d, p = self.dp, prog["p"]
+        is_reset = bool((d["n"][m] == 0).all())
+        if is_reset:
+            d["p0"] = torch.where(m, p, d["p0"])
+        for k, v in (("pT", p), ("dxyT", prog["d_xy"]), ("dtcpT", prog["d_tcp"]), ("gT", prog["g"].float()),
+                     ("xyT", prog["xy_ok"].float())):
+            d[k] = torch.where(m, v.float(), d[k])
+        d["pmax"] = torch.where(m, torch.maximum(d["pmax"], p), d["pmax"])
+        d["gever"] = torch.where(m, torch.maximum(d["gever"], prog["g"].float()), d["gever"])
+        d["psum"] = d["psum"] + torch.where(m, p, torch.zeros_like(p))
+        d["n"] = d["n"] + m.float()
+
+    def _dp_row(self, i):
+        if not self.dprog:
+            return {}
+        d = self.dp
+        r = {k: round(float(d[k][i]), 6) for k in ("p0", "pT", "pmax", "dxyT", "dtcpT")}
+        r.update(pmean=round(float(d["psum"][i] / d["n"][i].clamp(min=1)), 6), gT=bool(d["gT"][i] > 0),
+                 xyT=bool(d["xyT"][i] > 0), gever=bool(d["gever"][i] > 0), n_states=int(d["n"][i]))
+        if self.score_mode == "dist_final":
+            r["score"] = 1.0 if bool(self.success_once[i]) else round(float(0.5 * d["pT"][i]), 7)
+        return r
+
     def potential(self):
+        if self.pbrs is not None and self.pbrs["potential"] == "dist":
+            return dist_progress(self.inner)["p"]
         return self.pot(feat_raw=self.feat_raw, qpos=self.qpos, dec=self.dec)
 
     def _shape(self, reward, term, dones, s):
