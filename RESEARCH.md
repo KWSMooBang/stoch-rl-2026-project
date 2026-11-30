@@ -24,6 +24,7 @@ T047 OOD 변형 평가(B0, PPO s0 재학습, PPO-hold s0, GRPO 3 seed × ID + Vi
 T048 V̂_end 자체를 progress 점수로 쓰는 GRPO(R = 1[성공] + 0.5·평균 p_t, 성공 뒤 p=1), 상한 4.5 GPU-h, GPU 1(11-29 사람 지시로 0→1), seed-0 GO/STOP — 사람 지시 (2026-11-29). 학습량 3배 GRPO는 보류.
 T049 실패 episode 점수 = max_t V̂_end (성공 1), 사람 제시 구조 그대로(계수·평활화 없음), 상한 4.5 GPU-h, GPU 0 또는 1, seed-0 GO/STOP — 사람 지시 (2026-11-29).
 T050 보고서용 정식 run: residual GRPO·PPO 각 300k step(66 업데이트) × seed 3, 11 업데이트마다 평가 + 최종 256 episode, B0 재측정. 상한 18 GPU-h, GPU 0 또는 1 — 사람 지시 "각각 300k step 돌리자" (2026-11-29; seed 3개는 L1 가정). 상한 20.5로 상향 — 사람 "상한 올려" (run당 3.15 GPU-h).
+T050·T051 결과(2026-11-30): 0.29M step 마지막 ckpt에서 GRPO 0.712/0.512, PPO 0.746/0.447, B0 0.574/0.543. once는 둘 다 유의하게 개선되고 알고리즘 차이는 n.s.다. 긴 sparse 학습은 end를 해친다(평균 end 정점 약 100k step). 보고서 주 결과로 쓴다. 표·그림은 /outputs/StochRL/t051. 합 19.80 GPU-h.
 
 ## 현재 (2026-11-19 사람 지시): frozen π0.5(ManiSkill PutOnPlate) + residual RL을 PPO·GRPO·SAC·CrossQ·DAgger로 비교 (T022, GPU 0/1, 상한 10 GPU-h)
 T021은 범위 축소: 알고리즘 smoke(PickCube MLP)와 RLinf 구현 요약까지만.
