@@ -27,6 +27,7 @@ T050 보고서용 정식 run: residual GRPO·PPO 각 300k step(66 업데이트) 
 T050·T051 결과(2026-11-30): 0.29M step 마지막 ckpt에서 GRPO 0.712/0.512, PPO 0.746/0.447, B0 0.574/0.543. once는 둘 다 유의하게 개선되고 알고리즘 차이는 n.s.다. 긴 sparse 학습은 end를 해친다(평균 end 정점 약 100k step). 보고서 주 결과로 쓴다. 표·그림은 /outputs/StochRL/t051. 합 19.80 GPU-h.
 T052 거리 진척 보상: 특권 상태 기하 진척도 p=[(1−tanh 10d_tcp)+g+g(1−tanh 10d_xy)]/3. GRPO 실패 점수 0.5·p(s_T), PPO PBRS β1 Φ_T=1. seed 0, 27 업데이트씩, GPU 0/1, 상한 3.2 GPU-h — 사람 "진행해줘" (2026-11-30; PPO 포함은 L1 판단).
 UNITAS(WAM) flow 일치 보상 residual RL(VLABench) 아이디어는 사람 지시로 별도 세션(lab_UNITAS-RL, 세션 이름 unitas-rl-21)으로 넘김(2026-12-01). StochRL 교훈·P0 관문 제안을 전달함. 이 연구의 범위가 아니다.
+외부 아이디어 검토 후 사람 지시 "2번 GPU에서 추천 순서대로 실험해봐"(2026-12-01): T053 oracle 입력 GRPO s0 → T054 GRPO 혼합 점수(조기 종료 없음, 0.5 once + 0.5 end + 0.5 hold, ± 제어 비용) s0 2개 → T055 PPO 거리 PBRS s1·s2 → T056 OU 시간상관 탐색 sweep(학습 전, GO 시 학습). GPU 2에서 하나씩 차례로(하네스가 주면 0·1 허용, 3 이상 금지). 합계 약 8 GPU-h. ④(그룹 정규화 step advantage)는 T055 재현 뒤. ⑤(dynamic sampling)는 T044·T048·T052 근거로 하지 않음.
 
 ## 현재 (2026-11-19 사람 지시): frozen π0.5(ManiSkill PutOnPlate) + residual RL을 PPO·GRPO·SAC·CrossQ·DAgger로 비교 (T022, GPU 0/1, 상한 10 GPU-h)
 T021은 범위 축소: 알고리즘 smoke(PickCube MLP)와 RLinf 구현 요약까지만.
