@@ -29,7 +29,7 @@ case $MODE in
     mkdir -p "$RUN_DIR" "$T56"
     export PYTHONPATH=$RLINF:$WT${PYTHONPATH:+:$PYTHONPATH}
     export VK_ICD_FILENAMES=$WT/repcritic/vulkan/nvidia_icd.json VK_DRIVER_FILES=$WT/repcritic/vulkan/nvidia_icd.json
-    export TOKENIZERS_PARALLELISM=false HF_HOME=${HF_HOME:-/cache/huggingface} RC_POLICY_MB=${RC_POLICY_MB:-8}
+    export TOKENIZERS_PARALLELISM=false HF_HOME=${HF_HOME:-/cache/huggingface} RC_POLICY_MB=${RC_POLICY_MB:-8}  # VR_ALLOWED_GPUS exported above (rc_common guard)
     cd "$WT"
     nvidia-smi --query-gpu=index,memory.used --format=csv,noheader -i "$CUDA_VISIBLE_DEVICES"
     T0=$(date +%s)

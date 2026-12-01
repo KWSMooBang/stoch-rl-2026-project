@@ -13,6 +13,6 @@ ln -sfn "${VR_ASSETS:-/workspace/stochrl_t016/maniskill_assets}" "$RLINF/rlinf/e
 export PYTHONPATH=$RLINF:$WT${PYTHONPATH:+:$PYTHONPATH}
 export VK_ICD_FILENAMES=$WT/repcritic/vulkan/nvidia_icd.json VK_DRIVER_FILES=$WT/repcritic/vulkan/nvidia_icd.json
 export TOKENIZERS_PARALLELISM=false HF_HOME=${HF_HOME:-/cache/huggingface}
-export RC_POLICY_MB=${RC_POLICY_MB:-8}
+export RC_POLICY_MB=${RC_POLICY_MB:-8} VR_ALLOWED_GPUS="0 2"
 cd "$WT"
 exec "$PY" -m "$@"
