@@ -148,6 +148,11 @@ def _wnorm_hook(model, blocks):
             if st["last"] == fro:
                 return
             st["last"] = fro
+            if st["n"] == 0 and not torch.is_grad_enabled():  # rollout worker's init weight -> ckpt drift vs init
+                import numpy as np
+
+                np.save(os.path.join(os.path.dirname(path), f"wnorm_init_w_{os.getpid()}.npy"),
+                        w.detach().float().cpu().numpy())
             row = dict(pid=os.getpid(), n=st["n"], t=time.time(), grad=torch.is_grad_enabled(), blocks=blocks,
                        fro=fro, per_col=[f / math.sqrt(b) for f, b in zip(fro, blocks)])
             st["n"] += 1

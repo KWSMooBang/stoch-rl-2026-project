@@ -9,6 +9,9 @@ Input blocks of the actor's first linear (weight [256, 2100]): VLA 2048 | qpos 8
   ckpt: every checkpoints/global_step_N actor state dict -> per block fro, per_col, and ||W_N - W_init|| per block
         (W_init rebuilt with the same seed is not available offline; the global_step_0-equivalent is wnorm row 0, so
         drift is reported vs the first saved checkpoint and as fro change vs wnorm row 0).
+        The hook also saves the rollout worker's init weight (wnorm_init_w_<pid>.npy), so drift_per_col =
+        ||W_N - W_init||_block / sqrt(#cols) per checkpoint (drift_vs = "init"); drift_oracle_over_vla_per_col > 1 means
+        updates move the oracle columns more than the VLA columns per input dim.
   Usage ratio: oracle per-col norm / VLA per-col norm (at init ~1 for orthogonal init; growth = the update concentrates
         on the oracle columns).
 Per update (64 train episodes = 8 GRPO groups of 8): train_once, zero_adv_frac_sparse (all-equal success in a group),
@@ -80,6 +83,12 @@ def ckpt_norms(rd):
 
     cks = sorted(rd.glob("rlinf_logs/*/checkpoints/global_step_*"), key=lambda p: int(p.name.split("_")[-1]))
     out, w0 = [], None
+    inits = sorted(rd.glob("wnorm_init_w_*.npy"))
+    if inits:  # the rollout worker's weight before the first update (= the actor's init, synced)
+        w0 = torch.as_tensor(np.load(inits[0])).float()
+        bl = blocks_of(w0)
+        out.append(dict(ckpt="init", step=0, found=True, fro=named([float(b.norm()) for b in bl]),
+                        per_col=named([float(b.norm()) / math.sqrt(b.shape[1]) for b in bl])))
     for ck in cks:
         w = None
         for f in sorted(ck.rglob("*.pt")) + sorted(ck.rglob("*.bin")) + sorted(ck.rglob("*.safetensors")):
@@ -109,7 +118,9 @@ def ckpt_norms(rd):
             w0 = w
         else:
             d = blocks_of(w - w0)
-            r["drift_vs_first_ckpt_per_col"] = named([float(b.norm()) / math.sqrt(b.shape[1]) for b in d])
+            r["drift_per_col"] = named([float(b.norm()) / math.sqrt(b.shape[1]) for b in d])
+            r["drift_vs"] = "init" if inits else "first_ckpt"
+            r["drift_oracle_over_vla_per_col"] = r["drift_per_col"]["oracle"] / max(r["drift_per_col"]["vla"], 1e-12)
         out.append(r)
     return out
 
