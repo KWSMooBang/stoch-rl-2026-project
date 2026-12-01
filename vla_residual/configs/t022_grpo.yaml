@@ -109,6 +109,8 @@ actor:
     vr_init:
       zero_last: True
       init_logstd: -1.5
+    vr_ou:
+      rho: null       # T056: AR(1) exploration noise coefficient (null = independent noise, stock MLPPolicy path)
   optim:
     lr: 1.0e-4         # smoke: one update at 3e-4 cost -9 pp held-out (paired CI excl. 0); start small
     value_lr: 3.0e-4

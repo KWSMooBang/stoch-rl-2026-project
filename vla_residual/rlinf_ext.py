@@ -9,6 +9,11 @@ configs set, so stock configs behave exactly as before:
   (obs key "expert_u" is added to RLinf's env->rollout observation whitelist)
   rollout.expert_model.vr_expert_obs_key -> "expert" MLP returns env_obs[key] as its action (scripted privileged
                                             expert computed in the env; DAgger labels). Student never sees the key.
+  actor.model.vr_ou.rho (float)          -> T056 AR(1) exploration noise eps_t = rho eps_{t-1} + sqrt(1-rho^2) xi_t,
+                                            u_t = mu(o_t) + sigma eps_t. eps_{t-1} comes from the env obs key "ou_prev"
+                                            (env.*.vla_residual.ou_obs=True) and is stored in forward_inputs, so the
+                                            policy pi(u_t | o_t, eps_{t-1}) = N(mu + sigma rho eps_{t-1}, sigma^2 (1-rho^2))
+                                            (first decision: N(mu, sigma^2)) has an exact log-prob in the update.
   algorithm.vr_anchor (float)            -> SAC/CrossQ actor loss += vr_anchor * mean ||tanh(mu)||^2 (T011 lesson)
 """
 from __future__ import annotations
@@ -60,6 +65,20 @@ def _log_logstd(model):
         f.write(json.dumps(dict(version=n, time=time.time(), logstd=v)) + "\n")
 
 
+def ou_dist(mean, logstd, prev, rho):
+    """T056: conditional Gaussian of u_t given eps_{t-1}. prev = [eps_{t-1} (A) | valid (1)] (valid 0 at episode start).
+    Returns (loc, scale). rho = 0 gives exactly (mean, exp(logstd)) (bitwise: + std * 0, * 1)."""
+    import torch
+
+    std = torch.exp(logstd)
+    prev = prev.to(mean.device, mean.dtype)
+    valid = prev[:, -1:]
+    eps = prev[:, :-1]
+    loc = mean + std * (rho * valid * eps)
+    s = torch.where(valid > 0, torch.full_like(valid, math.sqrt(1.0 - rho * rho)), torch.ones_like(valid))
+    return loc, std * s
+
+
 def _patch_mlp():
     import torch
     import rlinf.models.embodiment.mlp_policy as mp
@@ -92,6 +111,13 @@ def _patch_mlp():
                         y = 2 * (float(ls) - lo) / (hi - lo) - 1
                         model.actor_logstd.weight.zero_()
                         model.actor_logstd.bias.fill_(math.atanh(max(-0.999, min(0.999, y))))
+        ou = cfg.get("vr_ou", None)
+        if ou is not None and ou.get("rho", None) is not None and isinstance(model, MLPPolicy):
+            rho = float(ou.rho)
+            assert 0.0 <= rho < 1.0, f"vr_ou.rho must be in [0, 1), got {rho}"
+            assert model.independent_std and model.action_scale is None and model.num_action_chunks == 1, (
+                "vr_ou needs the PPO/GRPO MLP (independent std, no tanh, 1 chunk)")
+            model.vr_ou_rho = rho
         key = cfg.get("vr_expert_obs_key", None)
         if key is not None and model is not None:
             model.vr_expert_obs_key = str(key)
@@ -103,6 +129,9 @@ def _patch_mlp():
     orig_pred = MLPPolicy.predict_action_batch
 
     def predict_action_batch(self, env_obs, *args, **kwargs):
+        if getattr(self, "vr_ou_rho", None) is not None:
+            _log_logstd(self)
+            return _ou_predict(self, env_obs, *args, **kwargs)
         chunk_actions, result = orig_pred(self, env_obs, *args, **kwargs)
         _log_logstd(self)
         key = getattr(self, "vr_expert_obs_key", None)
@@ -116,6 +145,36 @@ def _patch_mlp():
 
     MLPPolicy.predict_action_batch = predict_action_batch
 
+    orig_default = MLPPolicy.default_forward
+
+    def default_forward(self, forward_inputs, compute_logprobs=True, compute_entropy=True, compute_values=True,
+                        **kwargs):
+        rho = getattr(self, "vr_ou_rho", None)
+        if rho is None:
+            return orig_default(self, forward_inputs, compute_logprobs=compute_logprobs,
+                                compute_entropy=compute_entropy, compute_values=compute_values, **kwargs)
+        from torch.distributions.normal import Normal
+
+        assert "ou_prev" in forward_inputs, "vr_ou.rho set but forward_inputs has no ou_prev (env ou_obs off?)"
+        states = forward_inputs["states"]
+        feat = self.backbone(states)
+        mean = self.actor_mean(feat)
+        loc, scale = ou_dist(mean, self.actor_logstd.expand_as(mean), forward_inputs["ou_prev"], rho)
+        probs = Normal(loc, scale)
+        out = {}
+        if compute_logprobs:
+            out["logprobs"] = probs.log_prob(forward_inputs["action"])
+        if compute_entropy:
+            out["entropy"] = probs.entropy()
+        if compute_values:
+            if getattr(self, "value_head", None):
+                out["values"] = self.value_head(states)
+            else:
+                raise NotImplementedError
+        return out
+
+    MLPPolicy.default_forward = default_forward
+
     orig_sac = MLPPolicy.sac_forward
 
     def sac_forward(self, obs, **kwargs):
@@ -125,6 +184,42 @@ def _patch_mlp():
         return out
 
     MLPPolicy.sac_forward = sac_forward
+
+
+@__import__("torch").inference_mode()
+def _ou_predict(model, env_obs, calculate_logprobs=True, calculate_values=True, return_obs=True, mode="train",
+                **kwargs):
+    """T056 rollout sampling with AR(1) noise. chunk actions = [u_t | eps_t] (last dim 2A; the env executes u_t and
+    keeps eps_t for the next obs). Sampling uses Normal(loc, scale).sample() like the stock MLP, so rho = 0 draws the
+    same u from the same RNG state."""
+    import torch
+    from torch.distributions.normal import Normal
+
+    dev = next(model.parameters()).device
+    states = env_obs["states"].to(dev)
+    assert "ou_prev" in env_obs, "vr_ou.rho set but env obs has no ou_prev (set env.*.vla_residual.ou_obs=True)"
+    prev = env_obs["ou_prev"].to(dev)
+    mean, logstd = model._sample_actions(states)
+    loc, scale = ou_dist(mean, logstd, prev, model.vr_ou_rho)
+    probs = Normal(loc, scale)
+    if mode == "train":
+        u = probs.sample()
+        eps = (u - mean) / torch.exp(logstd)
+    elif mode == "eval":
+        u = mean.clone()
+        eps = torch.zeros_like(u)
+    else:
+        raise NotImplementedError(f"{mode=}")
+    logp = probs.log_prob(u)
+    if getattr(model, "value_head", None) is not None and calculate_values:
+        values = model.value_head(states)
+    else:
+        values = torch.zeros_like(logp[..., :1])
+    chunk = torch.cat([u, eps], -1).reshape(-1, model.num_action_chunks, 2 * model.action_dim)
+    fi = {"action": u, "model_action": u, "ou_prev": prev}
+    if return_obs:
+        fi["states"] = states
+    return chunk, {"prev_logprobs": logp, "prev_values": values, "forward_inputs": fi}
 
 
 def _patch_sac_anchor():
@@ -163,6 +258,8 @@ def _patch_obs_keys():
         out = orig(self, obs)
         if isinstance(obs, dict) and obs.get("expert_u") is not None:
             out["expert_u"] = obs["expert_u"]
+        if isinstance(obs, dict) and obs.get("ou_prev") is not None:
+            out["ou_prev"] = obs["ou_prev"]
         return out
 
     prepare_observations._vr = True

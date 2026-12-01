@@ -368,6 +368,12 @@ class ResidualVLAEnv:
         self.train_crn = bool(vr.get("train_crn", False)) and self.split == "train"
         self.train_rollout = -1  # full train resets so far (one per RLinf rollout epoch)
         self.log_rollouts = bool(vr.get("log_rollouts", False)) and self.split == "train"
+        # T056 AR(1) exploration noise: the env carries the policy's normalized noise state. Obs key "ou_prev" =
+        # [eps_{t-1} (7) | valid (1)], valid = 0 at the first decision of an episode (eps reset). The policy appends
+        # eps_t to its action (chunk last dim 14); the env executes the first 7 dims. Actor input "states" unchanged.
+        self.ou_obs = bool(vr.get("ou_obs", False))
+        self.ou_eps = torch.zeros(num_envs, ACT_DIM)
+        self.ou_valid = torch.zeros(num_envs)
         if self.train_crn:
             print(f"[vla_residual] train_crn=True: group-shared pi0.5 noise (group_size {self.group_size})", flush=True)
         self._init_metrics()
@@ -512,6 +518,8 @@ class ResidualVLAEnv:
         st = torch.cat([feat, self.qpos, (self.a_base / BASE_SCALE.to(self.dev)).reshape(B, -1),
                         (self.dec.float() / self.max_dec)[:, None]], 1)
         out = {"states": st.float()}
+        if self.ou_obs:
+            out["ou_prev"] = torch.cat([self.ou_eps, self.ou_valid[:, None]], 1).to(self.dev).float()
         if self.expert_label or self.expert_exec > 0:
             self._a_exp = self.expert(priv_state(self.inner), emask)
             out["expert_u"] = self.residual_label(self._a_exp)
@@ -549,6 +557,8 @@ class ResidualVLAEnv:
         else:
             wobs, infos = self.inner.reset(options={"env_idx": idx.to(self.dev), "episode_id": e.to(self.dev)})
         self._reset_metrics(mask)
+        self.ou_eps[idx] = 0.0
+        self.ou_valid[idx] = 0.0
         self.expert.reset(mask)
         self._make_obs(wobs, None if len(idx) == B else idx)
         if self.pbrs is not None:
@@ -598,6 +608,12 @@ class ResidualVLAEnv:
         if self.inner._vr_owner != id(self):
             return self._interrupted()
         u = chunk_actions[:, 0] if chunk_actions.dim() == 3 else chunk_actions
+        if u.shape[-1] == 2 * ACT_DIM:  # T056: [u | eps_t]
+            if self.ou_obs:
+                self.ou_eps = u[:, ACT_DIM:].detach().float().cpu().clone()
+                self.ou_valid = torch.ones(self.num_envs)
+            u = u[:, :ACT_DIM]
+        assert u.shape[-1] == ACT_DIM, f"residual action dim {u.shape[-1]}, expected {ACT_DIM} (or {2 * ACT_DIM})"
         u = u.to(self.dev).float()
         rb = getattr(self, "_rb", None) if self.log_rollouts else None
         if rb is not None:

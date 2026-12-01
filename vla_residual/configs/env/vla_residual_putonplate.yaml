@@ -31,6 +31,7 @@ vla_residual:
   eval_noise_rep: 0
   zero_vlm: False  # T032 E0: True -> VLM feature block (first 2048 dims of "states") is constant 0; pi0.5 unchanged
   train_crn: False     # T045: True -> the 8 envs of a GRPO group share the pi0.5 noise (train split only)
+  ou_obs: False        # T056: True -> obs key ou_prev = [eps_{t-1} | valid] for AR(1) exploration noise
   log_rollouts: False  # T045: True -> $VR_LOG_DIR/rollouts/rNNNN.npz (obs, u, outcome) per train rollout epoch
 init_params:
   id: PutOnPlateInScene25Main-v3
