@@ -34,10 +34,11 @@ def setup_env_vars():
     os.environ.setdefault("HF_HOME", "/cache/huggingface")
     os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
     os.environ.setdefault("EMBODIED_PATH", str(RLINF / "examples/embodiment"))
-    # GPU guard: only physical GPU 0 or 1 allowed (human instruction).
+    # GPU guard: only physical GPU 0 or 1 allowed (human instruction). T054: allowed set from VR_GPUS ("0 2").
     cvd = os.environ.get("CUDA_VISIBLE_DEVICES")
-    if cvd not in ("0", "1"):
-        raise SystemExit(f"CUDA_VISIBLE_DEVICES must be 0 or 1, got {cvd!r}")
+    allowed = tuple(os.environ.get("VR_ALLOWED_GPUS", os.environ.get("VR_GPUS", "0 1")).replace(",", " ").split())
+    if cvd not in allowed or cvd in ("3", "4", "5", "6", "7"):
+        raise SystemExit(f"CUDA_VISIBLE_DEVICES must be one of {allowed} (never >= 3), got {cvd!r}")
     if str(RLINF) not in sys.path:
         sys.path.insert(0, str(RLINF))
 

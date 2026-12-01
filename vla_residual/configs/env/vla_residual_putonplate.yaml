@@ -40,8 +40,10 @@ vla_residual:
   vhat_score_mode: mean    # T049: "max" -> R = 1 if success else max_t V_hat_end(s_t) (lambda unused)
   train_crn: False     # T045: True -> the 8 envs of a GRPO group share the pi0.5 noise (train split only)
   log_rollouts: False  # T045: True -> $VR_LOG_DIR/rollouts/rNNNN.npz (obs, u, outcome) per train rollout epoch
-  score_mode: none     # T052: dist_final -> GRPO score 1 on success, 0.5 p(s_T) on failure (train only)
+  score_mode: none     # T052: dist_final -> GRPO score 1 on success, 0.5 p(s_T) on failure (train only); T054: mix | mix_cost
   dist_log: False      # T052: True -> per-episode distance progress p logged (rewards unchanged)
+  mix_beta: 0.0        # T054: mix_cost score R = mix - mix_beta (1/16) sum_t ||tanh u_t||^2 (score_mode mix_cost only)
+  res_log: False       # T054: True -> per-episode residual stats pre/post success (on automatically with score_mode mix*)
 init_params:
   id: PutOnPlateInScene25Main-v3
   num_envs: null

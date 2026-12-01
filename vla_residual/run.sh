@@ -8,10 +8,10 @@ HERE=$(cd "$(dirname "$0")" && pwd); WT=$(dirname "$HERE")
 RLINF=$WT/third_party/RLinf
 PY=${T022_PY:-/workspace/StochRL/.claude/worktrees/repcritic/.venv/bin/python}
 
-# ---- GPU guard (human instruction: GPU 0/1 only, never GPU 3) ----
-case "${CUDA_VISIBLE_DEVICES:-}" in
-  0|1) ;;
-  *) echo "[t022] REFUSE: CUDA_VISIBLE_DEVICES='${CUDA_VISIBLE_DEVICES:-}' (only physical GPU 0 or 1 allowed)" >&2; exit 3 ;;
+# ---- GPU guard (human instruction: GPU 0/1 only, never GPU 3; T054: VR_GPUS="0 2") ----
+case " ${VR_GPUS:-0 1} " in
+  *" ${CUDA_VISIBLE_DEVICES:-none} "*) ;;
+  *) echo "[t022] REFUSE: CUDA_VISIBLE_DEVICES='${CUDA_VISIBLE_DEVICES:-}' (allowed: ${VR_GPUS:-0 1})" >&2; exit 3 ;;
 esac
 GPU=$CUDA_VISIBLE_DEVICES
 case $ALGO in ppo|grpo|sac|crossq|dagger) ;; *) echo "unknown algo $ALGO" >&2; exit 2 ;; esac

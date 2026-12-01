@@ -34,6 +34,13 @@ T052 distance progress (privileged sim state; never in "states"): p(s) = dist_pr
         score_mode="dist_final" (GRPO, train split): R = 1 on success, 0.5 p(s_T) on failure; the env pays 0.5 p(s_T)
         on the truncation decision of an active episode. pbrs.potential="dist" (PPO): Phi = p in the T024 PBRS path.
         dist_log=True: per-episode p logging only (eval split rewards are never changed).
+T054 mix-hold (GRPO, train split): score_mode="mix" | "mix_cost". Success never terminates a train episode (T029):
+        every episode runs T=16 decisions, truncated at the 16th. h_t = success at the last sim step of decision t.
+        mix      R = 0.5 1[once] + 0.5 1[end] + 0.5 (1/T) sum_t h_t          (end = h_T; exact in float32)
+        mix_cost R = mix - mix_beta (1/T) sum_t ||tanh u_t||^2   (u_t = sampled pre-tanh action, 7-dim sum)
+        The env pays R on the truncation decision only (all other rewards 0), so RLinf's undiscounted sum up to the
+        first done is exactly R. res_log=True (any split; on by default with mix): per-episode residual statistics
+        split by "pre" (success not yet reached before the decision) / "post" (success_once already true) decisions.
 """
 from __future__ import annotations
 
@@ -486,16 +493,31 @@ class ResidualVLAEnv:
         # T052 distance score (GRPO): score_mode "none" (default, E2: code path not taken) | "dist_final":
         # train split R = 1 on success, 0.5 * p(s_T) on failure (s_T = state after the last decision); eval: log only.
         self.score_mode = str(vr.get("score_mode", "none"))
-        assert self.score_mode in ("none", "dist_final"), self.score_mode
+        assert self.score_mode in ("none", "dist_final", "mix", "mix_cost"), self.score_mode
         assert not (self.score_mode != "none" and self.vscore is not None), "score_mode and vhat_score are exclusive"
         # Progress tracker (logging; also the payout source): on for dist score, dist PBRS, or vla_residual.dist_log.
-        self.dprog = (self.score_mode != "none" or bool(vr.get("dist_log", False))
+        self.dprog = (self.score_mode == "dist_final" or bool(vr.get("dist_log", False))
                       or (self.pbrs is not None and self.pbrs["potential"] == "dist"))
         if self.dprog:
             self.dp = {k: torch.zeros(B, device=self.dev) for k in
                        ("p0", "pT", "pmax", "psum", "dxyT", "dtcpT", "gT", "xyT", "gever", "n")}
             self.dp_ended = torch.zeros(B, dtype=torch.bool, device=self.dev)
             print(f"[vla_residual] dist progress on (score_mode={self.score_mode}) ({self.split})", flush=True)
+        # T054 mix-hold (see module docstring). Off (score_mode none) -> code path not taken (E2).
+        self.mix = self.score_mode in ("mix", "mix_cost") and self.split == "train"
+        self.mix_beta = float(vr.get("mix_beta", 0.0)) if self.score_mode == "mix_cost" else 0.0
+        self.res_log = bool(vr.get("res_log", False)) or self.mix
+        if self.mix or self.res_log:
+            assert self.gate is None and self.squash == "tanh" and self.expert_exec == 0, "T054 needs the plain tanh path"
+            assert not (self.mix and (self.pbrs is not None or self.dprog)), "mix score excludes pbrs / dist"
+            self.mx = {k: torch.zeros(B, device=self.dev) for k in
+                       ("hsum", "csum", "nlost", "n_pre", "n_post", "z_pre", "z_post", "zabs_pre", "zabs_post",
+                        "sn_pre", "sn_post", "s2_pre", "s2_post", "n_hold", "z_hold", "sn_hold")}
+            self.mx_hprev = torch.zeros(B, dtype=torch.bool, device=self.dev)
+            self.mx_ended = torch.zeros(B, dtype=torch.bool, device=self.dev)
+            self.mx_end = torch.zeros(B, dtype=torch.bool, device=self.dev)   # h_T of finished episodes
+            print(f"[vla_residual] T054 mix={self.mix} score_mode={self.score_mode} beta={self.mix_beta} "
+                  f"res_log={self.res_log} ({self.split})", flush=True)
         self._t0 = __import__("time").time()
 
     def _log(self, name, rows):
@@ -676,6 +698,12 @@ class ResidualVLAEnv:
             for t in (self.vs_psum, self.vs_vsum, self.vs_n, self.vs_vmax):
                 t[mask] = 0
             self.vs_ended[mask] = False
+        if self.res_log:
+            for t in self.mx.values():
+                t[mask] = 0
+            self.mx_hprev[mask] = False
+            self.mx_ended[mask] = False
+            self.mx_end[mask] = False
         if self.dprog:
             self.dp_ended[mask] = False
             for k in self.dp:
@@ -781,15 +809,19 @@ class ResidualVLAEnv:
             self.prev_now = succ_end.clone()
         self.dec += 1
         newly = succ_any & ~self.success_once
+        if self.res_log:
+            self._once_before = self.success_once.clone()
         reward = newly.float()
         self.success_once |= succ_any
         self.returns += reward
-        if self.ignore_terminations:
+        if self.ignore_terminations or self.mix:  # T054: success never ends a train episode
             term = torch.zeros(B, dtype=torch.bool, device=self.dev)
         else:
             term = newly.clone()
         trunc = (self.dec >= self.max_dec) & ~term
         dones = term | trunc
+        if self.res_log:
+            reward = self._mix_update(reward, s, succ_end, trunc, dones)
         if self.vscore is not None:
             reward = self._vhat_score(reward, term, dones, vs_v, vs_p)
         if self.dprog:  # state after this decision's K sim steps (before any auto-reset)
@@ -813,7 +845,8 @@ class ResidualVLAEnv:
         if self.split == "eval":
             self._log("eval_episodes.jsonl", [dict(eval=self.eval_count, eid=int(self.eids[i]),
                                                    success_once=bool(self.success_once[i]),
-                                                   success_at_end=bool(succ_end[i]), **self._vs_row(i), **self._dp_row(i))
+                                                   success_at_end=bool(succ_end[i]), **self._vs_row(i), **self._dp_row(i),
+                                                   **self._mx_row(i, succ_end))
                                                    for i in fin])
         else:
             gx = (lambda i: {}) if self.gate is None else (lambda i: dict(
@@ -828,7 +861,7 @@ class ResidualVLAEnv:
                 term=bool(term[i]), res_abs=round(float(self.res_abs[i] / max(int(self.dec[i]), 1)), 5)))
             self._log("train_episodes.jsonl", [dict(eid=int(self.eids[i]), success_once=bool(self.success_once[i]),
                                                     dec=int(self.dec[i]), **ext(i), **gx(i), **self._vs_row(i),
-                                                    **self._dp_row(i))
+                                                    **self._dp_row(i), **self._mx_row(i, succ_end))
                                                for i in fin if not self._logged[i]])
             for i in fin:
                 self._logged[i] = True
@@ -839,6 +872,8 @@ class ResidualVLAEnv:
             rb["once"] = self.success_once.cpu().clone()
             if self.vscore is not None:  # T048: the GRPO score of every slot (frozen after its first done)
                 rb["score"] = self._vs_score_vec().cpu().clone()
+            elif self.mix:  # T054: GRPO score (final once every slot is done)
+                rb["score"] = self._mix_score().cpu().clone()
             elif self.score_mode == "dist_final":  # T052: GRPO score (final once every slot is done)
                 rb["score"] = torch.where(self.success_once, torch.ones_like(self.dp["pT"]),
                                           0.5 * self.dp["pT"]).cpu().clone()
@@ -907,6 +942,57 @@ class ResidualVLAEnv:
         pm = float(self.vs_psum[i]) / self.max_dec
         return dict(vs_p=round(pm, 6), vs_v=round(float(self.vs_vsum[i]) / max(int(self.vs_n[i]), 1), 6),
                     vs_score=round(float(self.success_once[i]) + self.vscore["lam"] * pm, 6))
+
+    def _mix_update(self, reward, s, succ_end, trunc, dones):
+        """T054: residual statistics of this decision (active slots only) and, with mix on, the score payout.
+        Called after self.dec / success_once were updated; pre / post = success_once before this decision."""
+        m, act = self.mx, ~self.mx_ended
+        z0 = torch.zeros_like(reward)
+        post = act & self._once_before
+        pre = act & ~self._once_before
+        hold = act & self.mx_hprev
+        zmm = 1000.0 * self.alpha[2] * s[:, 2]      # residual z [mm per sim step]
+        sn2 = (s * s).sum(1)                          # ||tanh u||^2 (7 dims)
+        sn = sn2.sqrt()
+        for key, msk in (("pre", pre), ("post", post)):
+            m["n_" + key] += msk.float()
+            m["z_" + key] += torch.where(msk, zmm, z0)
+            m["zabs_" + key] += torch.where(msk, zmm.abs(), z0)
+            m["sn_" + key] += torch.where(msk, sn, z0)
+            m["s2_" + key] += torch.where(msk, sn2, z0)
+        m["n_hold"] += hold.float()
+        m["z_hold"] += torch.where(hold, zmm, z0)
+        m["sn_hold"] += torch.where(hold, sn, z0)
+        m["hsum"] += torch.where(act, succ_end.float(), z0)
+        m["csum"] += torch.where(act, sn2, z0)
+        m["nlost"] += torch.where(act & self.mx_hprev & ~succ_end, torch.ones_like(z0), z0)
+        self.mx_hprev = torch.where(act, succ_end, self.mx_hprev)
+        self.mx_ended |= dones
+        if not self.mix:
+            return reward
+        self.mx_end = torch.where(act & trunc, succ_end, self.mx_end)
+        return torch.where(act & trunc, self._mix_score(succ_end), z0)
+
+    def _mix_score(self, end=None):
+        """R per slot (end = h_T; defaults to the recorded end of finished episodes)."""
+        if end is None:
+            end = self.mx_end
+        T = float(self.max_dec)
+        r = 0.5 * self.success_once.float() + 0.5 * end.float() + 0.5 * (self.mx["hsum"] / T)
+        if self.mix_beta != 0.0:
+            r = r - self.mix_beta * (self.mx["csum"] / T)
+        return r
+
+    def _mx_row(self, i, succ_end):
+        if not self.res_log:
+            return {}
+        m = self.mx
+        r = {k: round(float(m[k][i]), 6) for k in m}
+        if self.mix:
+            r["score"] = round(float(self._mix_score()[i]), 7)
+            r["success_at_end"] = bool(succ_end[i])
+            r["cost"] = round(float(m["csum"][i]) / self.max_dec, 7)
+        return r
 
     def _dp_update(self, prog, m):
         """T052 tracker: record p etc. of the current state for slots m (reset: initial state -> also p0)."""
