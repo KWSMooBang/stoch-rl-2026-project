@@ -5,7 +5,8 @@
 # Submit only when all hold (re-checked after a 20 s pause):
 #   (a)+(c) the GPU the harness will give (lowest index with < 1000 MiB used) is 0 or 2
 #           (GPU 1 = lab_UNITAS-RL: if only GPU 1 is free, wait; GPU 3+ forbidden),
-#   (b)     no runs/t05[3-6]-*/STATUS is queued or running (a train->eval memory dip is not a free GPU).
+#   (b)     no runs/t05[3-6]-*/STATUS is queued or running (a train->eval memory dip is not a free GPU),
+#   (d)     no T053-T056 validation / smoke holds /outputs/StochRL/gpu2.lock.
 # run_t052.sh refuses any GPU outside {0,2} (exit 3, before CUDA) -> resubmit as <run_id>-rN.
 # A run failing with CUDA OOM (external process) is resubmitted once.
 # Budget: cap 2.8 GPU-h (results.tsv t055-* gpu_h); skip a run if used + est > cap.
@@ -35,7 +36,7 @@ gate_open() {
 }
 ok_submit() {
   local lf; lf=$(lowest_free)
-  { [ "$lf" = 0 ] || [ "$lf" = 2 ]; } && [ "$(n_active)" -eq 0 ]
+  { [ "$lf" = 0 ] || [ "$lf" = 2 ]; } && [ "$(n_active)" -eq 0 ] && flock -n /outputs/StochRL/gpu2.lock true
 }
 used_gpuh() { awk -F'\t' '$1 ~ /^t055-/ {s+=$5} END {printf "%.2f", s+0}' "$OUT/results.tsv" 2>/dev/null; }
 wait_end() { while grep -qE '^(queued|running)$' "$OUT/runs/$1/STATUS" 2>/dev/null; do sleep 60; done; }
