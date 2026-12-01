@@ -34,6 +34,11 @@ T052 distance progress (privileged sim state; never in "states"): p(s) = dist_pr
         score_mode="dist_final" (GRPO, train split): R = 1 on success, 0.5 p(s_T) on failure; the env pays 0.5 p(s_T)
         on the truncation decision of an active episode. pbrs.potential="dist" (PPO): Phi = p in the T024 PBRS path.
         dist_log=True: per-episode p logging only (eval split rewards are never changed).
+T053 privileged input (cfg.vla_residual.obs_oracle=True; both splits): ORACLE_DIM=8 columns appended to "states"
+        (dim OBS_DIM + 8, after the t/T column; columns 0..OBS_DIM-1 unchanged), computed from the same read-only
+        dist_progress() geometry at the decision-boundary state of the obs (world frame, positions in dm = 10 x m):
+        [10 (tcp - carrot) (3) | 10 (carrot - plate) (3) | is_src_obj_grasped now (1) | 10 (carrot_z - plate_z) (1)].
+        Off (default) -> code path not taken, "states" identical to E2.
 """
 from __future__ import annotations
 
@@ -58,6 +63,8 @@ QPOS_DIM = 8
 ACT_DIM = 7
 T_DEC = C.MAX_STEPS // C.K  # 16 decisions
 OBS_DIM = FEAT_DIM + QPOS_DIM + C.K * ACT_DIM + 1  # 2092
+ORACLE_DIM = 8  # T053 privileged input block (obs_oracle)
+ORACLE_SCALE = 10.0  # m -> dm
 BASE_SCALE = torch.tensor([0.03, 0.03, 0.03, 0.1, 0.1, 0.1, 1.0])  # scaling of base actions in the obs
 N_EVAL_DEFAULT = 128
 
@@ -243,6 +250,14 @@ def dist_progress(env):
     return dict(p=p.float(), d_tcp=d_tcp, d_xy=d_xy, g=g, xy_ok=xy_ok, carrot=cp, plate=pp, tcp=tcp)
 
 
+def oracle_vec(prog):
+    """T053 privileged input from a dist_progress() dict: [10 (tcp - carrot), 10 (carrot - plate), g,
+    10 (carrot_z - plate_z)] float32 [E, ORACLE_DIM] (world frame)."""
+    c, pl, tcp = prog["carrot"].float(), prog["plate"].float(), prog["tcp"].float()
+    return torch.cat([ORACLE_SCALE * (tcp - c), ORACLE_SCALE * (c - pl), prog["g"].float()[:, None],
+                      ORACLE_SCALE * (c[:, 2:3] - pl[:, 2:3])], 1)
+
+
 class ScriptedExpert:
     """Privileged decision-level pick-and-place controller with a small per-env phase memory.
 
@@ -386,6 +401,10 @@ class ResidualVLAEnv:
         self.zero_vlm = bool(vr.get("zero_vlm", False))  # T032 E0: VLM feature block of "states" = 0
         if self.zero_vlm:
             print(f"[vla_residual] zero_vlm=True ({self.split}): states[:, :{FEAT_DIM}] = 0", flush=True)
+        self.obs_oracle = bool(vr.get("obs_oracle", False))  # T053: append the 8 privileged columns to "states"
+        if self.obs_oracle:
+            assert vr.get("gate", {}).get("mode", "none") != "learned", "obs_oracle with gate.mode=learned: unsupported"
+            print(f"[vla_residual] obs_oracle=True ({self.split}): states dim {OBS_DIM} + {ORACLE_DIM}", flush=True)
         self.expert_exec = float(vr.get("expert_exec", 0.0))  # 1.0 -> execute expert residual (validation only)
         ecfg = C.env_cfg(num_envs)
         ecfg.max_episode_steps = self.max_dec * C.K + 1  # we handle truncation ourselves
@@ -617,6 +636,8 @@ class ResidualVLAEnv:
                         (self.dec.float() / self.max_dec)[:, None]], 1)
         if self.gate is not None and self.gate["mode"] == "learned":
             st = torch.cat([st, self.vhat()[:, None]], 1)  # column OBS_DIM: gate-head input only
+        if self.obs_oracle:  # T053: current sim state = the decision-boundary state this obs describes
+            st = torch.cat([st, oracle_vec(dist_progress(self.inner)).to(st.device)], 1)
         out = {"states": st.float()}
         if self.expert_label or self.expert_exec > 0:
             self._a_exp = self.expert(priv_state(self.inner), emask)

@@ -78,6 +78,9 @@ def _patch_mlp():
                         model.actor_logstd.bias.fill_(math.atanh(max(-0.999, min(0.999, y))))
         if built is not None:  # after vr_init (which addresses the plain MLP's actor_mean / actor_logstd)
             model = finish(cfg, built)
+        blocks = cfg.get("vr_wnorm_blocks", None)
+        if blocks is not None and isinstance(model, MLPPolicy):
+            _wnorm_hook(model, [int(b) for b in blocks])
         key = cfg.get("vr_expert_obs_key", None)
         if key is not None and model is not None:
             model.vr_expert_obs_key = str(key)
@@ -110,6 +113,50 @@ def _patch_mlp():
         return out
 
     MLPPolicy.sac_forward = sac_forward
+
+
+def wnorm_blocks(w, blocks):
+    """Frobenius norm of the first-layer weight [256, obs_dim] restricted to each input block (column ranges)."""
+    out, c = [], 0
+    for b in blocks:
+        out.append(float(w[:, c:c + b].float().norm()))
+        c += b
+    return out
+
+
+def _wnorm_hook(model, blocks):
+    """T053 diagnostic: a forward pre-hook on backbone[0] appends one row to $VR_LOG_DIR/wnorm.jsonl whenever the
+    first-layer weight differs from the last row this process wrote (rollout worker: once per synced update; the
+    FSDP actor: per optimizer step). Read-only; skipped when the weight is not the plain [256, sum(blocks)] matrix."""
+    import json
+    import os
+    import time
+
+    import torch
+
+    lin = model.backbone[0]
+    st = dict(last=None, n=0)
+    path = os.path.join(os.environ.get("VR_LOG_DIR", "."), "wnorm.jsonl")
+
+    def hook(mod, inp):
+        try:
+            w = mod.weight
+            if w.dim() != 2 or w.shape[1] != sum(blocks):
+                return
+            with torch.no_grad():
+                fro = wnorm_blocks(w.detach(), blocks)
+            if st["last"] == fro:
+                return
+            st["last"] = fro
+            row = dict(pid=os.getpid(), n=st["n"], t=time.time(), grad=torch.is_grad_enabled(), blocks=blocks,
+                       fro=fro, per_col=[f / math.sqrt(b) for f, b in zip(fro, blocks)])
+            st["n"] += 1
+            with open(path, "a") as f:
+                f.write(json.dumps(row) + "\n")
+        except Exception as e:  # diagnostic only: never break the forward
+            print(f"[vr_wnorm] skipped: {e!r}", flush=True)
+
+    lin.register_forward_pre_hook(hook)
 
 
 def _patch_sac_anchor():

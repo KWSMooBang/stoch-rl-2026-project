@@ -42,6 +42,7 @@ vla_residual:
   log_rollouts: False  # T045: True -> $VR_LOG_DIR/rollouts/rNNNN.npz (obs, u, outcome) per train rollout epoch
   score_mode: none     # T052: dist_final -> GRPO score 1 on success, 0.5 p(s_T) on failure (train only)
   dist_log: False      # T052: True -> per-episode distance progress p logged (rewards unchanged)
+  obs_oracle: False    # T053: True -> 8 privileged columns appended to "states" (actor.model.obs_dim must be 2100)
 init_params:
   id: PutOnPlateInScene25Main-v3
   num_envs: null

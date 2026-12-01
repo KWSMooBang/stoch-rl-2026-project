@@ -9,10 +9,11 @@ RLINF=$WT/third_party/RLinf
 PY=${T022_PY:-/workspace/StochRL/.claude/worktrees/repcritic/.venv/bin/python}
 
 # ---- GPU guard (human instruction: GPU 0/1 only, never GPU 3) ----
-case "${CUDA_VISIBLE_DEVICES:-}" in
-  0|1) ;;
-  *) echo "[t022] REFUSE: CUDA_VISIBLE_DEVICES='${CUDA_VISIBLE_DEVICES:-}' (only physical GPU 0 or 1 allowed)" >&2; exit 3 ;;
-esac
+# VR_ALLOWED_GPUS (comma list, default "0,1") lets a task narrow / move the allowed set (T053: "0,2").
+ALLOWED=${VR_ALLOWED_GPUS:-0,1}
+if [[ -z "${CUDA_VISIBLE_DEVICES:-}" || "${CUDA_VISIBLE_DEVICES}" == *,* || ",$ALLOWED," != *",${CUDA_VISIBLE_DEVICES},"* ]]; then
+  echo "[t022] REFUSE: CUDA_VISIBLE_DEVICES='${CUDA_VISIBLE_DEVICES:-}' (allowed: $ALLOWED)" >&2; exit 3
+fi
 GPU=$CUDA_VISIBLE_DEVICES
 case $ALGO in ppo|grpo|sac|crossq|dagger) ;; *) echo "unknown algo $ALGO" >&2; exit 2 ;; esac
 
