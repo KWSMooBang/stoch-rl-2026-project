@@ -11,10 +11,12 @@
 set -uo pipefail
 ALGO=${1:?algo}; SEED=${2:?seed}; shift 2
 HERE=$(cd "$(dirname "$0")" && pwd); WT=$(dirname "$HERE")
-# GPU: physical 0 or 1 only (task spec 2026-11-30; GPU 3 forbidden). run.sh enforces the same.
-case "${CUDA_VISIBLE_DEVICES:-none}" in
-  0|1) ;;
-  *) echo "[t052] REFUSE: CUDA_VISIBLE_DEVICES='${CUDA_VISIBLE_DEVICES:-}' (allowed: 0 or 1)"; exit 3 ;;
+# GPU: physical 0 or 2 only (T055 spec 2026-12-01 + L1 amendment: GPU 1 = lab_UNITAS-RL, GPU 3+ forbidden;
+#   T052 itself ran under {0,1}). Checked before any CUDA init; run.sh enforces the same list via VR_ALLOWED_GPUS.
+export VR_ALLOWED_GPUS="0 2"
+case " $VR_ALLOWED_GPUS " in
+  *" ${CUDA_VISIBLE_DEVICES:-none} "*) ;;
+  *) echo "[t052] REFUSE: CUDA_VISIBLE_DEVICES='${CUDA_VISIBLE_DEVICES:-}' (allowed: $VR_ALLOWED_GPUS)"; exit 3 ;;
 esac
 export RUN_ID=${RUN_ID:-t052-dist-$ALGO-s$SEED}
 export RUN_DIR=${RUN_DIR:-/workspace/stochrl_t052/scratch/$RUN_ID}
