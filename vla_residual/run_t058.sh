@@ -19,7 +19,7 @@ RUN_ID=${RUN_ID:-t058-adjust_bottle-$ALGO-s$SEED}
 RUN_DIR=${RUN_DIR:-/workspace/data0/t058/scratch/$RUN_ID}
 mkdir -p "$RUN_DIR"
 export RT_ROBOTWIN=${RT_ROBOTWIN:-/workspace/data0/t058/RoboTwin} ROBOT_PLATFORM=ALOHA
-export RT_CLEAR_CACHE_FREQ=${RT_CLEAR_CACHE_FREQ:-8}   # stage 1: halves RoboTwin reset time, identical outcomes (24/24)
+export RT_CLEAR_CACHE_FREQ=${RT_CLEAR_CACHE_FREQ:-4}   # 8 halves reset time with identical outcomes (24/24), but the per-env texture cache under DR rand peaked at 24.2/24.6 GB in t058-...-grpo-s0 -> 4
 export EMBODIED_PATH=$RLINF/examples/embodiment
 export PYTHONPATH=$RT_ROBOTWIN:$RLINF:$WT${PYTHONPATH:+:$PYTHONPATH}
 export RLINF_EXT_MODULE=vla_residual.rlinf_ext
