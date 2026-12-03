@@ -30,7 +30,7 @@ export TOKENIZERS_PARALLELISM=false HF_HOME=${HF_HOME:-/cache/huggingface}
 export RC_POLICY_MB=${RC_POLICY_MB:-8}   # pi0.5 micro-batch (activation memory; whole-GPU peak ~19-21 GB at 16)
 export RAY_DEDUP_LOGS=0 HYDRA_FULL_ERROR=1
 export RAY_TMPDIR=/tmp/ray_t022_${RUN_ID}${VR_TMP_SUFFIX:-}
-CFGDIR=$HERE/configs; CFG=t022_$ALGO
+CFGDIR=$HERE/configs; CFG=${VR_CFG:-t022_$ALGO}   # T057: VR_CFG selects another config of the same algo
 
 COMMON=(
   '~cluster.component_placement'

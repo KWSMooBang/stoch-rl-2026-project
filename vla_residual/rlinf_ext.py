@@ -17,7 +17,49 @@ configs set, so stock configs behave exactly as before:
 """
 from __future__ import annotations
 
+import json
 import math
+import os
+import time
+
+_DIAG = {"n": 0, "markers": set()}
+
+
+def _marker(name):
+    """T057: touch $VR_LOG_DIR/<name>.<pid> once per process (proves a patched code path ran in a Ray worker)."""
+    if name in _DIAG["markers"]:
+        return
+    _DIAG["markers"].add(name)
+    d = os.environ.get("VR_LOG_DIR")
+    if d:
+        with open(os.path.join(d, f"{name}.{os.getpid()}"), "w") as f:
+            f.write(f"{time.time()}\n")
+
+
+def _diag_actor(model, feat, mu, out):
+    """T057 (VR_DIAG=1): per actor update, stats of the SAC policy on the sampled batch -> $VR_LOG_DIR/sac_diag.jsonl."""
+    _marker("sac_forward_grad")
+    d = os.environ.get("VR_LOG_DIR")
+    if not d or os.environ.get("VR_DIAG", "0") != "1":
+        return
+    import torch
+
+    _DIAG["n"] += 1
+    with torch.no_grad():
+        lo, hi = model.logstd_range
+        ls = lo + 0.5 * (hi - lo) * (torch.tanh(model.actor_logstd(feat)) + 1)
+        tmu = torch.tanh(mu)
+        logp = out[1]
+        logp = logp.sum(-1) if logp.ndim > 1 else logp
+        row = dict(n=_DIAG["n"], t=round(time.time(), 2),
+                   tmu_abs=[round(float(x), 5) for x in tmu.abs().mean(0)],
+                   tmu_sq=round(float(tmu.pow(2).sum(-1).mean()), 6),
+                   tmu_abs_max=round(float(tmu.abs().max()), 5),
+                   logstd=[round(float(x), 4) for x in ls.mean(0)],
+                   logp=round(float(logp.mean()), 4),
+                   s_abs=[round(float(x), 5) for x in out[0].abs().mean(0).reshape(-1)[: mu.shape[-1]]])
+    with open(os.path.join(d, f"sac_diag.{os.getpid()}.jsonl"), "a") as f:
+        f.write(json.dumps(row) + "\n")
 
 
 def _patch_env_cls():
@@ -63,6 +105,9 @@ def _patch_mlp():
             model = orig_get(cfg, torch_dtype)
         vi = cfg.get("vr_init", None)
         if vi is not None and isinstance(model, MLPPolicy):
+            lr_ = vi.get("logstd_range", None)  # T057: SAC/CrossQ state-dependent log-std bounds (stock (-5, 2))
+            if lr_ is not None and not model.independent_std:
+                model.logstd_range = (float(lr_[0]), float(lr_[1]))
             with torch.no_grad():
                 if vi.get("zero_last", False):
                     model.actor_mean.weight.zero_()
@@ -78,6 +123,8 @@ def _patch_mlp():
                         model.actor_logstd.bias.fill_(math.atanh(max(-0.999, min(0.999, y))))
         if built is not None:  # after vr_init (which addresses the plain MLP's actor_mean / actor_logstd)
             model = finish(cfg, built)
+        if model is not None and cfg.get("vr_anchor", None) is not None:
+            model.vr_anchor_lam = float(cfg.get("vr_anchor"))
         key = cfg.get("vr_expert_obs_key", None)
         if key is not None and model is not None:
             model.vr_expert_obs_key = str(key)
@@ -89,6 +136,11 @@ def _patch_mlp():
     orig_pred = MLPPolicy.predict_action_batch
 
     def predict_action_batch(self, env_obs, *args, **kwargs):
+        mf = os.environ.get("VR_EVAL_MODE_FILE")  # T057: driver-controlled stochastic evaluation
+        if mf and kwargs.get("mode") == "eval" and os.path.exists(mf):
+            with open(mf) as f:
+                if f.read().strip() == "train":
+                    kwargs["mode"] = "train"
         chunk_actions, result = orig_pred(self, env_obs, *args, **kwargs)
         key = getattr(self, "vr_expert_obs_key", None)
         if key is not None:
@@ -106,10 +158,36 @@ def _patch_mlp():
     def sac_forward(self, obs, **kwargs):
         out = orig_sac(self, obs, **kwargs)
         feat = self.backbone(obs["states"])
-        self._vr_anchor = torch.tanh(self.actor_mean(feat)).pow(2).sum(-1).mean()
+        mu = self.actor_mean(feat)
+        tmu2 = torch.tanh(mu).pow(2).sum(-1)
+        self._vr_anchor = tmu2.mean()
+        self._vr_anchor_rows = tmu2[:, None]  # T057: per-sample anchor for the Q-side injection below
+        if torch.is_grad_enabled():  # actor update (critic target / alpha passes run under no_grad)
+            _diag_actor(self, feat, mu, out)
         return out
 
     MLPPolicy.sac_forward = sac_forward
+
+    # T057 fix: the actor-class patch below (algorithm.vr_anchor) never reached the Ray actor instance in T022 (no
+    # actor/vr_anchor metric was ever logged). The anchor now rides on the model: the SAC/CrossQ actor loss is
+    # alpha*log_pi - min_q Q(s, pi); forward_actor is the only caller that passes detach_encoder=True, so returning
+    # Q - lam*||tanh mu||^2 there adds exactly +lam*||tanh mu||^2 to the actor loss (critic passes are untouched).
+    for name in ("sac_q_forward", "crossq_q_forward"):
+        orig_q = getattr(MLPPolicy, name)
+
+        def q_forward(self, *args, _orig=orig_q, **kwargs):
+            out = _orig(self, *args, **kwargs)
+            lam = float(getattr(self, "vr_anchor_lam", 0.0))
+            if lam > 0 and kwargs.get("detach_encoder", False) and getattr(self, "_vr_anchor_rows", None) is not None:
+                anc = self._vr_anchor_rows
+                if isinstance(out, tuple):
+                    out = (out[0] - lam * anc,) + tuple(out[1:])
+                else:
+                    out = out - lam * anc
+                _marker("anchor_model_hit")
+            return out
+
+        setattr(MLPPolicy, name, q_forward)
 
 
 def _patch_sac_anchor():
@@ -122,6 +200,7 @@ def _patch_sac_anchor():
     orig = EmbodiedSACFSDPPolicy.forward_actor
 
     def forward_actor(self, batch):
+        _marker("anchor_class_hit")
         loss, entropy, metrics = orig(self, batch)
         lam = float(self.cfg.algorithm.get("vr_anchor", 0.0))
         if lam > 0:
