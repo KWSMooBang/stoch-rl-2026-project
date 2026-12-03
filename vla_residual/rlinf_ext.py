@@ -29,6 +29,10 @@ def _patch_env_cls():
 
     def get_env_cls(env_type, env_cfg=None):
         if env_cfg is not None and env_cfg.get("vla_residual", None) is not None:
+            if str(env_cfg.vla_residual.get("backend", "maniskill")) == "robotwin":  # T058
+                from vla_residual.rt_core import ResidualRoboTwinEnv
+
+                return ResidualRoboTwinEnv
             from vla_residual.core import ResidualVLAEnv
 
             return ResidualVLAEnv
