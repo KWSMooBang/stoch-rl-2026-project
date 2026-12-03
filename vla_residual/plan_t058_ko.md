@@ -53,3 +53,12 @@
 - base end−once 차이가 작다(clean 0.844/0.859, rand 0.484/0.500). adjust_bottle 성공 = 병을 들고 있는 상태라 성공 뒤 무너짐이 적다. end 문제는 ManiSkill보다 약하게 나타날 수 있다.
 - 탐색 noise의 영향: smoke train 성공률은 GRPO 0.50, PPO 0.625(n=8)로 base 0.50과 비슷했다. ManiSkill만큼 크게 떨어지지 않을 수 있다(n이 작아 확정할 수 없음).
 - `GPU0_RESERVED`는 2단계까지 유지한다(L1이 GPU 0을 풀라고 하면 지운다).
+
+## 7. 2단계 제출 기록 (2026-12-03)
+- GO(19:01): GRPO → PPO, 27 업데이트, 상한 6.8 GPU-h.
+- base held-out 128 보충: 128 seed 전체 **once 0.500, end 0.484**(`base/base_heldout128_rand.jsonl`), 0.11 GPU-h.
+- `t058-adjust_bottle-grpo-s0`(0.31 GPU-h): 3번째 업데이트에서 VRAM 최대 24.2/24.6 GB라 L2가 중지했다. `-r1`(0.13): clear_cache 4로 바꿨지만 첫 actor 학습 단계에서 OOM이 났다. 원인은 env worker가 rollout epoch마다 약 19→24 GB까지 커지는 것이다(RLinf worker 컨텍스트가 독립 실행보다 약 2 GB 더 씀).
+- 수정: π0.5 호출 뒤 `torch.cuda.empty_cache()`(출력 불변), π0.5 micro-batch 8→4, clear_cache 8로 복귀. 실규모 1 업데이트 test(0.12 GPU-h)에서 최대 22.3 GB, rc 0, eval 8/8이 base와 같았다.
+- `t058-adjust_bottle-grpo-s0-r2`가 19:47부터 GPU 0에서 돌고 있다(2 업데이트 뒤 최대 21.6 GB, 약 5.3 분/업데이트 → 약 3.0 GPU-h 예상). PPO `t058-adjust_bottle-ppo-s0`는 chain(`submit_t058.sh`)이 GRPO가 끝난 뒤 제출한다.
+- 예산: 2단계 하네스 밖 사용 0.23, 실패 run 0.44. chain 상한 파일 `/outputs/StochRL/t058/BUDGET` = 6.57(=6.8−0.23)이고 제출 때마다 다시 읽는다. GRPO 실제 사용이 2.93 GPU-h를 넘으면 PPO(추정 3.2)는 SKIP된다. 그러면 L1이 BUDGET 값을 올리면 된다(예 7.1).
+- 주의: π0.5 micro-batch가 base 측정(8)과 run(4)에서 다르다. bf16 배치 연산 차이로 noise 수준의 불일치가 생길 수 있다. 짝 비교 전에 base 128을 micro-batch 4로 다시 재는 것(0.2 GPU-h)을 권한다.
