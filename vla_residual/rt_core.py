@@ -335,6 +335,8 @@ class ResidualRoboTwinEnv:
         self.auto_reset = bool(cfg.auto_reset)
         self.ignore_terminations = bool(cfg.ignore_terminations)
         self.group_size = int(cfg.get("group_size", 1))
+        if int(vr.get("seed_group", 0) or 0) > 0:  # T059: seed group may exceed the env count (RLinf asserts env % group)
+            self.group_size = int(vr.seed_group)
         self.video_cfg = cfg.video_cfg
         self.worker_info = worker_info
         self.E = int(vr.exec_len)
@@ -356,7 +358,15 @@ class ResidualRoboTwinEnv:
         self.pool = load_seeds("eval")[:n_eval] if self.split == "eval" else load_seeds("train")
         self.eval_cursor = 0
         self.eval_rep = int(vr.get("eval_noise_rep", 0))
-        self.gen = torch.Generator().manual_seed(1000003 * self.seed + (7 if self.split == "eval" else 0))
+        # T059 resume: a resumed run must not replay the train seed / noise stream of update 0 (eval unaffected)
+        self.resume_step = int(os.environ.get("RT_RESUME_STEP", "0"))
+        rs = 7919 * self.resume_step if self.split != "eval" else 0
+        self.gen = torch.Generator().manual_seed(1000003 * self.seed + (7 if self.split == "eval" else 0) + rs)
+        # T059: GRPO group larger than the env count (4 envs, group 8) -> one group spans group_size // B
+        # consecutive full resets (= consecutive rollout epochs; RLinf orders the batch epoch-major, so
+        # rewards.view(-1, group_size) sees exactly those episodes as one group)
+        self._grp_seed, self._grp_left, self._last_draw = None, 0, None
+        self.mem_log = os.environ.get("RT_MEM_LOG", "0") == "1"
         B = num_envs
         self.B = B
         self.seeds = torch.zeros(B, dtype=torch.long)
@@ -417,6 +427,13 @@ class ResidualRoboTwinEnv:
             idx = (torch.arange(n) + self.eval_cursor) % len(self.pool)
             self.eval_cursor = int((self.eval_cursor + n) % len(self.pool))
             return torch.tensor([self.pool[i] for i in idx.tolist()])
+        if self.group_size > n:
+            assert n == self.B and self.group_size % n == 0, (n, self.B, self.group_size)
+            if self._grp_left == 0:
+                self._grp_seed = self.pool[int(torch.randint(0, len(self.pool), (1,), generator=self.gen))]
+                self._grp_left = self.group_size // n
+            self._grp_left -= 1
+            return torch.full((n,), int(self._grp_seed), dtype=torch.long)
         ng = max(1, -(-n // self.group_size))
         pick = torch.randint(0, len(self.pool), (ng,), generator=self.gen).tolist()
         return torch.tensor([self.pool[p] for p in pick]).repeat_interleave(self.group_size)[:n]
@@ -431,7 +448,16 @@ class ResidualRoboTwinEnv:
         return self.vla.noise(len(idx), self.gen)
 
     def _make_obs(self, wobs, idx):
+        if self.mem_log:
+            torch.cuda.reset_peak_memory_stats(self.dev)
         acts, f = self.vla.act(wobs, self._noise(idx))
+        if self.mem_log:  # T059 profile: torch peak of one pi0.5 call vs whole-device use (renderers are non-torch)
+            free, tot = torch.cuda.mem_get_info(self.dev)
+            self._log("mem.jsonl", [dict(split=self.split, n=len(idx), dec=int(self.dec[idx[0]]),
+                                         alloc=torch.cuda.memory_allocated(self.dev) >> 20,
+                                         peak=torch.cuda.max_memory_allocated(self.dev) >> 20,
+                                         reserved=torch.cuda.memory_reserved(self.dev) >> 20,
+                                         dev_used=(tot - free) >> 20)])
         di = torch.as_tensor(idx, device=self.dev)
         self.a_base[di] = acts.to(self.dev)
         self.feat[di] = self.vla.standardize(f.to(self.dev))
@@ -455,7 +481,11 @@ class ResidualRoboTwinEnv:
             if self.split == "eval":
                 self.eval_cursor = 0
                 self.eval_count += 1
-        s = self._draw_seeds(len(idx))
+        if options.pop("_repeat_seeds", False) and self._last_draw is not None:
+            s = self._last_draw  # interrupted episodes restart on the same seeds (keeps GRPO group alignment)
+        else:
+            s = self._draw_seeds(len(idx))
+        self._last_draw = s.clone()
         self.seeds[idx] = s
         wobs = self.rt.reset(idx, s.tolist())
         if len(idx) == B:
@@ -517,7 +547,8 @@ class ResidualRoboTwinEnv:
             "return": self.returns.clone(), "episode_len": (self.dec * E).clone(),
             "reward": self.returns / (self.dec * E).clamp(min=1)}}
         fin = torch.nonzero(dones).flatten().tolist()
-        rows = [dict(split=self.split, eval=self.eval_count, seed=int(self.seeds[i]), dec=int(self.dec[i]),
+        rows = [dict(split=self.split, eval=self.eval_count, resume_step=self.resume_step,
+                     seed=int(self.seeds[i]), dec=int(self.dec[i]),
                      success_once=bool(self.success_once[i]), success_at_end=bool(succ_end[i]),
                      res_abs=round(float(self.res_abs[i] / max(int(self.dec[i]), 1)), 5),
                      clip=round(float(self.clip_frac[i] / max(int(self.dec[i]), 1)), 5))
@@ -553,7 +584,7 @@ class ResidualRoboTwinEnv:
             "success_once": self.success_once.clone(), "success_at_end": torch.zeros(B, dtype=torch.bool, device=self.dev),
             "return": self.returns.clone(), "episode_len": (self.dec * self.E).clone(),
             "reward": self.returns / (self.dec * self.E).clamp(min=1)}}
-        obs, _ = self.reset()
+        obs, _ = self.reset(options={"_repeat_seeds": True})
         if self.auto_reset:
             infos["final_observation"] = last
             infos["final_info"] = {"success": infos["success"].clone(), "episode": dict(infos["episode"])}
