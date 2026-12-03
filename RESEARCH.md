@@ -29,7 +29,7 @@ T052 거리 진척 보상: 특권 상태 기하 진척도 p=[(1−tanh 10d_tcp)+
 UNITAS(WAM) flow 일치 보상 residual RL(VLABench) 아이디어는 사람 지시로 별도 세션(lab_UNITAS-RL, 세션 이름 unitas-rl-21)으로 넘김(2026-12-01). StochRL 교훈·P0 관문 제안을 전달함. 이 연구의 범위가 아니다.
 외부 아이디어 검토 후 사람 지시 "2번 GPU에서 추천 순서대로 실험해봐"(2026-12-01): T053 oracle 입력 GRPO s0 → T054 GRPO 혼합 점수(조기 종료 없음, 0.5 once + 0.5 end + 0.5 hold, ± 제어 비용) s0 2개 → T055 PPO 거리 PBRS s1·s2 → T056 OU 시간상관 탐색 sweep(학습 전, GO 시 학습). GPU 2에서 하나씩 차례로(하네스가 주면 0·1 허용, 3 이상 금지). 합계 약 8 GPU-h. ④(그룹 정규화 step advantage)는 T055 재현 뒤. ⑤(dynamic sampling)는 T044·T048·T052 근거로 하지 않음. T054 상한 3.5로 상향 — 사람 "상한 올려" (2026-12-02).
 T053–T056 결과(2026-12-02): ③ oracle 입력 0.719/0.617(표현 병목 아님) · ① GRPO 혼합 점수 0.680/0.531(discard) · ② AR(1) 탐색 sweep STOP · PPO 거리 PBRS 3 seed 0.760/0.594(sparse PPO 0.698/0.451 대비 개선 방향이나 n.s., sparse GRPO 0.753/0.661 수준). 결론: 0.75 천장의 원인은 표현·탐색 noise 구조·종료 규칙이 아니고 sparse RL 신호/최적화. ④·⑤ 보류. T054 mixcost 미실행(사람 판단 대기, L1 추천 생략).
-T057 SAC 붕괴 원인 진단(temperature 가설 + 공통 off-policy 경로 + DAgger 라벨) 뒤 재학습, GPU 2(T058이 GPU 0을 예약하기 전에는 0도 허용), 상한 3.6. T058 RoboTwin π0.5 residual PPO·GRPO, GPU 0, 1단계(설치·base·이식 검증·비용) 상한 2.0 뒤 L1/사람 GO — 사람 지시 2026-12-03.
+T057 SAC 붕괴 원인 진단(temperature 가설 + 공통 off-policy 경로 + DAgger 라벨) 뒤 재학습, GPU 2(T058이 GPU 0을 예약하기 전에는 0도 허용), 상한 3.6. T058 RoboTwin π0.5 residual PPO·GRPO, GPU 0, 1단계(설치·base·이식 검증·비용) 상한 2.0 뒤 L1/사람 GO — 사람 지시 2026-12-03. T058 2단계 GO(GRPO+PPO 27 업데이트, 상한 6.8), T057은 UNITAS가 쓰지 않을 때 GPU 1 사용 허용 — 사람 승인 2026-12-03.
 
 ## 현재 (2026-11-19 사람 지시): frozen π0.5(ManiSkill PutOnPlate) + residual RL을 PPO·GRPO·SAC·CrossQ·DAgger로 비교 (T022, GPU 0/1, 상한 10 GPU-h)
 T021은 범위 축소: 알고리즘 smoke(PickCube MLP)와 RLinf 구현 요약까지만.
