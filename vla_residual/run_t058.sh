@@ -19,7 +19,8 @@ RUN_ID=${RUN_ID:-t058-adjust_bottle-$ALGO-s$SEED}
 RUN_DIR=${RUN_DIR:-/workspace/data0/t058/scratch/$RUN_ID}
 mkdir -p "$RUN_DIR"
 export RT_ROBOTWIN=${RT_ROBOTWIN:-/workspace/data0/t058/RoboTwin} ROBOT_PLATFORM=ALOHA
-export RT_CLEAR_CACHE_FREQ=${RT_CLEAR_CACHE_FREQ:-4}   # 8 halves reset time with identical outcomes (24/24), but the per-env texture cache under DR rand peaked at 24.2/24.6 GB in t058-...-grpo-s0 -> 4
+export RT_CLEAR_CACHE_FREQ=${RT_CLEAR_CACHE_FREQ:-8}   # halves reset time, identical outcomes (24/24)
+export RT_EMPTY_CACHE=1   # grpo-s0(-r1): env worker climbed to 24.2/24.6 GB per rollout epoch -> actor OOM; release torch cache after pi0.5
 export EMBODIED_PATH=$RLINF/examples/embodiment
 export PYTHONPATH=$RT_ROBOTWIN:$RLINF:$WT${PYTHONPATH:+:$PYTHONPATH}
 export RLINF_EXT_MODULE=vla_residual.rlinf_ext
@@ -27,7 +28,7 @@ export VR_LOG_DIR=$RUN_DIR
 export VK_ICD_FILENAMES=$WT/repcritic/vulkan/nvidia_icd.json VK_DRIVER_FILES=$WT/repcritic/vulkan/nvidia_icd.json
 export TOKENIZERS_PARALLELISM=false HF_HOME=${HF_HOME:-/cache/huggingface}
 # NOTE: no expandable_segments (breaks CUDA IPC between Ray workers: pidfd_getfd not permitted)
-export RC_POLICY_MB=${RC_POLICY_MB:-8}   # pi0.5 micro-batch (activation memory; whole-GPU peak ~19-21 GB at 16)
+export RC_POLICY_MB=${RC_POLICY_MB:-4}   # pi0.5 micro-batch (T058: 4 for VRAM headroom next to 8 ray-tracing envs)
 export RAY_DEDUP_LOGS=0 HYDRA_FULL_ERROR=1
 export RAY_TMPDIR=/tmp/ray_t058_${RUN_ID}${VR_TMP_SUFFIX:-}
 CFGDIR=$HERE/configs; CFG=t058_$ALGO

@@ -167,7 +167,11 @@ class FrozenPi05:
         macts = torch.cat(outs, 0)
         acts = apply_output_transform(m._output_transform_fn, {"actions": macts, "state": observation.state},
                                       action_chunk=None)["actions"].to(torch.float32)
-        return acts[:, :, :ADIM], torch.cat(feats, 0)
+        f = torch.cat(feats, 0)
+        if os.environ.get("RT_EMPTY_CACHE", "1") == "1":  # hand cached blocks back for the per-env ray-tracing renderers
+            del outs, macts, observation
+            torch.cuda.empty_cache()
+        return acts[:, :, :ADIM], f
 
     def standardize(self, f):
         if self.f_mean is None:

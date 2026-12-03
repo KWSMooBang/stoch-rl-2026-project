@@ -3,7 +3,7 @@
 # Submit only when the GPU the harness will give (lowest index with < 1000 MiB used) is 0 and no t058 run is
 # queued/running. run_t058.sh exits 3 before CUDA on any other GPU -> resubmit as <run_id>-rN.
 # A run failing with CUDA OOM is resubmitted once. Budget: cap from /outputs/StochRL/t058/GO ("budget_gpuh=<x>")
-# or T058_BUDGET; a run is skipped when used (results.tsv t058-*) + estimate > cap.
+# or T058_BUDGET, overridden by /outputs/StochRL/t058/BUDGET (re-read before every submit); a run is skipped when used (results.tsv t058-*) + estimate > cap.
 # usage: nohup setsid vla_residual/submit_t058.sh "t058-adjust_bottle-grpo-s0:grpo:0:3.1" \
 #          "t058-adjust_bottle-ppo-s0:ppo:0:3.1" >> /outputs/StochRL/t058/chain.log 2>&1 &
 set -uo pipefail
@@ -36,6 +36,7 @@ for spec in "$@"; do
   while true; do
     until ok_submit; do sleep 60; done
     sleep 20; ok_submit || continue
+    [ -f "$OUT/t058/BUDGET" ] && BUDGET=$(tr -dc '0-9.' < "$OUT/t058/BUDGET")   # L1 may raise the cap here
     U=$(used_gpuh)
     if awk -v u="$U" -v h="$HOURS" -v b="$BUDGET" 'BEGIN{exit !(u+h>b)}'; then
       log "SKIP $BASE: used $U + est $HOURS > cap $BUDGET"; echo "$BASE" >> "$OUT/t058/SKIPPED"; break
