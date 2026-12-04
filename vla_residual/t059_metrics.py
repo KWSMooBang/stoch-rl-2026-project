@@ -30,10 +30,28 @@ def pieces(run_dir):
     return base, sorted(ds, key=lambda x: (x / "t_start").read_text() if (x / "t_start").exists() else "z")
 
 
+def logstd_curve(ckpt_dir):
+    """T060 (C1): mean / min / max actor log std per checkpoint (every 3 updates)."""
+    if not ckpt_dir or not Path(ckpt_dir).exists():
+        return []
+    import torch
+
+    out = []
+    for d in sorted(Path(ckpt_dir).glob("global_step_*"), key=lambda x: int(x.name.split("_")[-1])):
+        f = d / "actor/model_state_dict/full_weights.pt"
+        if not f.exists():
+            continue
+        ls = torch.load(f, map_location="cpu")["actor_logstd"].float().flatten()
+        out.append(dict(step=int(d.name.split("_")[-1]), mean=float(ls.mean()), min=float(ls.min()),
+                        max=float(ls.max())))
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--run_dir", required=True)
     ap.add_argument("--rc", type=int, default=0)
+    ap.add_argument("--ckpt_dir", default=None, help="T060: read actor_logstd of every global_step_* (log sigma curve)")
     a = ap.parse_args()
     base, ds = pieces(a.run_dir)
     evals, train, wall = {}, {}, 0
@@ -63,7 +81,7 @@ def main():
             wall += int((d / "t_end").read_text()) - int((d / "t_start").read_text())
     out = dict(rc=a.rc, base=base, pieces=[d.name for d in ds], wall_s_all_pieces=wall,
                gpu_h_all_pieces=round(wall / 3600, 3), evals=[evals[k] for k in sorted(evals)],
-               train=[train[k] for k in sorted(train)])
+               train=[train[k] for k in sorted(train)], logstd=logstd_curve(a.ckpt_dir))
     (Path(a.run_dir) / "metrics.json").write_text(json.dumps(out, indent=1))
     print(json.dumps({k: out[k] for k in ("rc", "pieces", "gpu_h_all_pieces", "evals")}))
 
