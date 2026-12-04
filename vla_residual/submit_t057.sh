@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # T057 chain: stage-2 SAC re-runs, one StochRL t057 run at a time (priority order = argument order).
 # Submit only when all hold (re-checked after a 20 s pause):
-#   (a) the GPU the harness will give (lowest index with < 1000 MiB used) is allowed: 2; 1 with >= 18 GB free (L1 2026-12-03); 0 while
-#       /outputs/StochRL/t058/GPU0_RESERVED is absent (GPU 3+ forbidden -> wait),
+#   (a) the GPU the harness will give (lowest index with < 1000 MiB used) is allowed: 2, or 0 while
+#       /outputs/StochRL/t058/GPU0_RESERVED is absent (GPU 1 = lab_UNITAS-RL, GPU 3+ forbidden -> wait),
 #   (b) no runs/t057-*/STATUS is queued or running,
 #   (c) flock -n /outputs/StochRL/gpu2.lock succeeds (no non-harness GPU-2 job).
 # run_t057.sh refuses any other GPU (exit 3, before CUDA) -> resubmit as <run_id>-rN. External OOM -> resubmit once.
@@ -20,16 +20,7 @@ mkdir -p "$OUT/t057"
 
 log() { echo "[$(date -Is)] $*"; }
 lowest_free() { nvidia-smi --query-gpu=index,memory.used --format=csv,noheader,nounits | awk -F', ' '$2<1000 {print $1; exit}'; }
-gpu1_ok() { [ "$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits -i 1)" -ge 18432 ]; }
-# L1 2026-12-03 (human-approved): {1,2}, plus 0 while GPU0_RESERVED is absent; GPU 1 only with >= 18 GB free
-allowed() {
-  case $1 in
-    2) return 0 ;;
-    1) gpu1_ok ;;
-    0) [ ! -e "$OUT/t058/GPU0_RESERVED" ] ;;
-    *) return 1 ;;
-  esac
-}
+allowed() { if [ -e "$OUT/t058/GPU0_RESERVED" ]; then [ "$1" = 2 ]; else [ "$1" = 0 ] || [ "$1" = 2 ]; fi; }
 n_active() {
   local n=0 s
   for s in "$OUT"/runs/t057-*/STATUS; do
