@@ -1,0 +1,82 @@
+{
+ "n": 128,
+ "targets": {
+  "base": {
+   "success_once": {
+    "rate": 0.8671875,
+    "diff_vs_base": 0.0,
+    "ci95": [
+     0.0,
+     0.0
+    ],
+    "wins": 0,
+    "losses": 0
+   },
+   "success_at_end": {
+    "rate": 0.8671875,
+    "diff_vs_base": 0.0,
+    "ci95": [
+     0.0,
+     0.0
+    ],
+    "wins": 0,
+    "losses": 0
+   },
+   "p_end_fail_given_once": 0.0
+  },
+  "grpo27": {
+   "success_once": {
+    "rate": 0.890625,
+    "diff_vs_base": 0.0234375,
+    "ci95": [
+     -0.03125,
+     0.078125
+    ],
+    "wins": 8,
+    "losses": 5
+   },
+   "success_at_end": {
+    "rate": 0.890625,
+    "diff_vs_base": 0.0234375,
+    "ci95": [
+     -0.03125,
+     0.078125
+    ],
+    "wins": 8,
+    "losses": 5
+   },
+   "p_end_fail_given_once": 0.0
+  },
+  "ppo27": {
+   "success_once": {
+    "rate": 0.8984375,
+    "diff_vs_base": 0.03125,
+    "ci95": [
+     -0.0234375,
+     0.0859375
+    ],
+    "wins": 9,
+    "losses": 5
+   },
+   "success_at_end": {
+    "rate": 0.8984375,
+    "diff_vs_base": 0.03125,
+    "ci95": [
+     -0.0234375,
+     0.0859375
+    ],
+    "wins": 9,
+    "losses": 5
+   },
+   "p_end_fail_given_once": 0.0
+  }
+ },
+ "t058_clean_n64": {
+  "n": 64,
+  "t058_once": 0.859375,
+  "t060_base_once_same_seeds": 0.859375,
+  "agree_once": 64,
+  "agree_end": 63
+ },
+ "base_rand_t059_once": 0.4921875
+}

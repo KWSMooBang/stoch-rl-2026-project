@@ -71,6 +71,7 @@ def load_policy(name, init_logstd=-1.5):
     else:
         sd = torch.load(name, map_location="cpu")
         m.load_state_dict({k: v for k, v in sd.items() if not k.startswith("value_head")})
+    m.requires_grad_(False)
     return m.eval()
 
 
@@ -120,7 +121,7 @@ def run_group(env, pol, state, cond, rep):
                 u = mu + torch.exp(ls) * eps
             else:
                 u = mu
-            obs_l, r, te, tr, inf = env.chunk_step(u[:, None].to(env.device))
+            obs_l, r, te, tr, inf = env.chunk_step(u.detach()[:, None].to(env.device))
             obs = obs_l[0]
             dn = (te[:, 0] | tr[:, 0]).cpu()
             for i in range(B):
