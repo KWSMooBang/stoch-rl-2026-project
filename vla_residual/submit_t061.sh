@@ -77,7 +77,7 @@ for spec in "$@"; do
     fails=$((fails+1))
     if [ "$C1" -gt "$C0" ]; then stuck=0; else stuck=$((stuck+1)); fi
     if grep -qiE "out of memory|OutOfMemoryError" "$OUT/runs/$ID/stdout.log" 2>/dev/null; then log "$ID: OOM"; fi
-    if [ $fails -ge $MAX_FAIL ] || [ $stuck -ge 2 ]; then log "give up $BASE (fails $fails, no-progress $stuck)"; echo "$BASE" >> "$OUT/t061/GAVE_UP"; break; fi
+    if [ $fails -ge $MAX_FAIL ] || [ $stuck -ge 2 ]; then log "give up $BASE (fails $fails, no-progress $stuck)"; echo "$BASE" >> "$OUT/t061/GAVE_UP"; log "chain stop (no next task after a give-up)"; exit 1; fi
     log "$ID failed -> resubmit (resume from step $C1)"; sleep 120
   done
 done
