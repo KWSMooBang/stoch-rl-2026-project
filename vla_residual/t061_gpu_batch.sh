@@ -15,7 +15,7 @@ while true; do
   flock 9
   [ "$(free_mb)" -ge 20480 ] && [ "$(n_active)" -eq 0 ] && break
   echo "[t061] lock held but GPU0 free $(free_mb) MiB / active t06x $(n_active): release, wait" >&2
-  flock -u 9; sleep 60
+  flock -u 9; sleep 10
 done
 echo "$(date -Is) $TAG lock acquired (free $(free_mb) MiB)" >> "$LOG"
 i=0
@@ -23,7 +23,12 @@ for job in "$@"; do
   i=$((i+1)); read -r -a A <<< "$job"; TASK=${A[0]}; unset 'A[0]'
   t0=$(date +%s)
   echo "$(date -Is) $TAG.$i start task=$TASK ${A[*]}" >> "$LOG"
-  T061_LOCKED=1 RT_TASK=$TASK "$HERE/t061_py.sh" "${A[@]}" > "/outputs/StochRL/t061/logs/${TAG}_$i.log" 2>&1
+  if [[ ${A[1]} == *.sh ]]; then   # bash job (e.g. t061_smoke.sh): gets the task as its first argument
+    J=("${A[@]}")
+    T061_LOCKED=1 RT_TASK=$TASK CUDA_VISIBLE_DEVICES=0 "${J[0]}" "$TASK" "${J[@]:1}" > "/outputs/StochRL/t061/logs/${TAG}_$i.log" 2>&1
+  else
+    T061_LOCKED=1 RT_TASK=$TASK "$HERE/t061_py.sh" "${A[@]}" > "/outputs/StochRL/t061/logs/${TAG}_$i.log" 2>&1
+  fi
   rc=$?; t1=$(date +%s)
   echo "$(date -Is) $TAG.$i end rc=$rc wall_s=$((t1-t0)) gpu_h=$(awk -v w=$((t1-t0)) 'BEGIN{printf "%.3f", w/3600}')" >> "$LOG"
 done

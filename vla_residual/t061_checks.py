@@ -46,20 +46,21 @@ def main():
     ap.add_argument("--out", default="/outputs/StochRL/t061")
     ap.add_argument("--n_rep_eps", type=int, default=16)
     ap.add_argument("--skip_eps", action="store_true")
+    ap.add_argument("--B", type=int, default=2)
     a = ap.parse_args()
     R.setup_env_vars()
     out = {"task": R.TASK}
     Path(a.out).mkdir(parents=True, exist_ok=True)
     t0 = time.time()
-    rt = R.RTBatch(4, "rand")
+    rt = R.RTBatch(a.B, "rand")
     vla = R.get_vla()
     out["load_s"] = round(time.time() - t0, 1)
     out["mem_after_load_gb"] = round(torch.cuda.memory_allocated() / 1e9, 2)
     ev = R.load_seeds("eval")
 
     # ---- A. determinism
-    seeds4 = ev[:4]
-    obs = rt.reset(list(range(4)), seeds4)
+    seeds4 = ev[:a.B]
+    obs = rt.reset(list(range(a.B)), seeds4)
     out["obs_shapes"] = {k: (list(v.shape) if hasattr(v, "shape") else len(v)) for k, v in obs.items() if v is not None}
     out["instr"] = list(obs["task_descriptions"])
     torch.cuda.reset_peak_memory_stats()
@@ -73,13 +74,13 @@ def main():
         ts.append(time.time() - t1)
         reps.append((acts.clone(), f.clone()))
     a0, f0 = reps[0]
-    out["A_call_s_B4"] = [round(t, 3) for t in ts]
-    out["A_peak_alloc_gb_B4"] = round(torch.cuda.max_memory_allocated() / 1e9, 2)
+    out["A_call_s"] = [round(t, 3) for t in ts]
+    out["A_peak_alloc_gb"] = round(torch.cuda.max_memory_allocated() / 1e9, 2)
     out["A_repeat_max_abs_diff_actions"] = max(float((r[0] - a0).abs().max()) for r in reps[1:])
     out["A_repeat_bitwise_equal"] = all(bool(torch.equal(r[0], a0)) for r in reps[1:])
     out["A_repeat_feat_max_abs_diff"] = max(float((r[1] - f0).abs().max()) for r in reps[1:])
     single = []
-    for i in range(4):
+    for i in range(a.B):
         sub = R.obs_select(obs, [i])
         ai, _ = vla.act(sub)
         single.append(ai[0])
@@ -91,7 +92,7 @@ def main():
     # saved obs/actions (reference) + causal-mask contrast (stock 4.57 without the bidirectional mask)
     np.savez_compressed(Path(a.out) / f"parity_obs_{R.TASK}.npz", main_images=obs["main_images"].numpy(),
                         states=obs["states"].numpy(), task_descriptions=np.array(obs["task_descriptions"]),
-                        actions=a0.numpy(), feat=f0.numpy())
+                        actions=a0.numpy(), feat=f0.cpu().numpy())
     vla.bidir = False
     a_causal, _ = vla.act(obs)
     vla.bidir = True
@@ -113,10 +114,10 @@ def main():
     out["A_sampled_T1.6_std_over_draws_mean"] = smp.std(0).mean(dim=(0, 1)).tolist()
     out["A_sampled_T1.6_mean_abs_dev_from_argmax"] = (smp - a0[None]).abs().mean(dim=(0, 1, 2)).tolist()
 
-    # ---- B. GRPO group identity (4 envs, one seed)
+    # ---- B. GRPO group identity (B envs, one seed; RLinf groups span consecutive epochs on the same seed)
     grp = {}
     for s in R.load_seeds("train")[:2]:
-        o = rt.reset(list(range(4)), [s] * 4)
+        o = rt.reset(list(range(a.B)), [s] * a.B)
         stt, im = o["states"].float(), o["main_images"].float()
         grp[int(s)] = dict(state_max_diff=float((stt - stt[0:1]).abs().max()),
                            head_img_max_diff=float((im - im[0:1]).abs().max()),
@@ -130,9 +131,9 @@ def main():
     if not a.skip_eps:
         ss = ev[:a.n_rep_eps]
         t1 = time.time()
-        r1 = run_eps(rt, vla, ss, 4)
+        r1 = run_eps(rt, vla, ss, a.B)
         out["C_wall_s_pass1"] = round(time.time() - t1, 1)
-        r2 = run_eps(rt, vla, ss[::-1], 4)
+        r2 = run_eps(rt, vla, ss[::-1], a.B)
         out["C_n"] = len(ss)
         out["C_once_agree"] = sum(r1[s][0] == r2[s][0] for s in ss)
         out["C_end_agree"] = sum(r1[s][1] == r2[s][1] for s in ss)

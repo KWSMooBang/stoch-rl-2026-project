@@ -122,15 +122,27 @@ class FrozenOFT:
         self.attn_impl = attn_impl
         if self.bidir:
             assert attn_impl == "sdpa", f"bidirectional 4-D mask needs sdpa attention, model uses {attn_impl}"
-            lm_fwd = m.language_model.forward
+        lm_fwd = m.language_model.forward
 
-            def lm_forward(*a, attention_mask=None, **k):
-                if self.bidir and attention_mask is not None and attention_mask.dim() == 2:
-                    am = attention_mask.bool()
-                    attention_mask = am[:, None, None, :].expand(am.shape[0], 1, am.shape[1], am.shape[1])
-                return lm_fwd(*a, attention_mask=attention_mask, **k)
+        def lm_forward(*a, attention_mask=None, **k):
+            if self.bidir and attention_mask is not None and attention_mask.dim() == 2:
+                am = attention_mask.bool()
+                attention_mask = am[:, None, None, :].expand(am.shape[0], 1, am.shape[1], am.shape[1])
+            # memory: RLinf asks for all 33 hidden states but reads only hidden_states[-1] (= the post-norm last
+            # layer output); return just that one (saves ~1.2 GB at batch 4, the 24 GB GPU holds a 15 GB model)
+            if k.get("output_hidden_states", False):
+                k["output_hidden_states"] = False
+                cap = {}
+                hk = m.language_model.model.norm.register_forward_hook(lambda mod, i, o: cap.__setitem__("h", o))
+                try:
+                    out = lm_fwd(*a, attention_mask=attention_mask, **k)
+                finally:
+                    hk.remove()
+                out.hidden_states = (cap["h"],)
+                return out
+            return lm_fwd(*a, attention_mask=attention_mask, **k)
 
-            m.language_model.forward = lm_forward
+        m.language_model.forward = lm_forward
         self.f_mean = self.f_std = None
         if R.FEAT_STATS.exists():
             st = np.load(R.FEAT_STATS)
