@@ -9,7 +9,8 @@
 # Budget: cap from /outputs/StochRL/t061/BUDGET (re-read before every submit); a submit is skipped when
 # used (results.tsv t061-*) + remaining estimate > cap. Remaining estimate = HOURS x (27 - ckpt step) / 27 + 0.1.
 # usage: nohup setsid vla_residual/submit_t061.sh "t061-place_container_plate-grpo-s0:place_container_plate:grpo:0:4.0" \
-#          "t061-handover_block-grpo-s0:handover_block:grpo:0:4.0" >> /outputs/StochRL/t061/chain.log 2>&1 &
+#          "t061-handover_block-grpo-s0:handover_block:grpo:0:5.5:-2.5" >> /outputs/StochRL/t061/chain.log 2>&1 &
+# spec = <run id>:<task>:<algo>:<seed>:<GPU-h estimate>[:<initial log sigma>] (default log sigma: config, -1.5)
 set -uo pipefail
 WT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$WT"
@@ -42,7 +43,8 @@ wait_end() { while grep -qE '^(queued|running)$' "$OUT/runs/$1/STATUS" 2>/dev/nu
 
 log "T061 chain start: $*"
 for spec in "$@"; do
-  IFS=: read -r BASE TASK ALGO SEED HOURS <<< "$spec"
+  IFS=: read -r BASE TASK ALGO SEED HOURS LOGSTD <<< "$spec"
+  EXTRA=(); [ -n "${LOGSTD:-}" ] && EXTRA=("actor.model.vr_init.init_logstd=$LOGSTD")
   n=0; fails=0; stuck=0
   while true; do
     until ok_submit; do sleep 60; done
@@ -56,7 +58,7 @@ for spec in "$@"; do
     ID=$BASE; [ $n -gt 0 ] && ID=$BASE-r$n
     while [ -e "$OUT/runs/$ID" ]; do n=$((n+1)); ID=$BASE-r$n; done
     log "submit $ID (used $U GPU-h, remaining est $REM, resume from step $C0)"
-    RUN_HOURS=$(awk -v h="$REM" 'BEGIN{printf "%.2f", h*1.4+0.3}') /harness/launch.sh "$ID" 1 vla_residual/run_t061.sh "$TASK" "$ALGO" "$SEED"
+    RUN_HOURS=$(awk -v h="$REM" 'BEGIN{printf "%.2f", h*1.4+0.3}') /harness/launch.sh "$ID" 1 vla_residual/run_t061.sh "$TASK" "$ALGO" "$SEED" "${EXTRA[@]}"
     n=$((n+1))
     while [ "$(cat "$OUT/runs/$ID/STATUS" 2>/dev/null)" = queued ]; do sleep 30; done
     sleep 90
