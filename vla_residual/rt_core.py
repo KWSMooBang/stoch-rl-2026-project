@@ -34,19 +34,41 @@ import torch
 REPO = Path(__file__).resolve().parents[1]
 RLINF = Path(os.environ.get("RC_RLINF", str(REPO / "third_party" / "RLinf")))
 RT_ROOT = Path(os.environ.get("RT_ROBOTWIN", "/workspace/data0/t058/RoboTwin"))
-CKPT = os.environ.get("RT_CKPT", "/workspace/data0/t058/ckpt/RLinf-Pi05-RoboTwin-SFT-adjust_bottle")
-TASK = "adjust_bottle"
-FEAT_LAYER = 17
-FEAT_DIM = 2048
+# T061: base policy / task selected by env (exported before `ray start`, so Ray workers see the same values).
+#   RT_POLICY=pi05 (default, T058/T059: pi0.5 adjust_bottle, aloha-agilex, 3 cameras)
+#   RT_POLICY=oft  (T061: RLinf OpenVLA-OFT RoboTwin SFT, piper x2, head camera only, see rt_oft.py)
+POLICY = os.environ.get("RT_POLICY", "pi05")
+TASK = os.environ.get("RT_TASK", "adjust_bottle")
 ADIM = 14
-H = 50
-NUM_DENOISE = 5
-STEP_LIM = 200
 GRIP = (6, 13)
-OBS_DIM = FEAT_DIM + ADIM + 3 * ADIM + 1  # 2105
+NUM_DENOISE = 5
 SUM_SCALE = torch.tensor([0.2] * 6 + [1.0] + [0.2] * 6 + [1.0])
-FEAT_STATS = REPO / "vla_residual/feat_stats_rt_vlm17_head.npz"
 SEEDS_DIR = RLINF / "rlinf/envs/sim/robotwin/seeds"
+if POLICY == "pi05":
+    assert TASK == "adjust_bottle", f"pi0.5 RoboTwin SFT exists only for adjust_bottle, got RT_TASK={TASK}"
+    CKPT = os.environ.get("RT_CKPT", "/workspace/data0/t058/ckpt/RLinf-Pi05-RoboTwin-SFT-adjust_bottle")
+    FEAT_LAYER = 17
+    FEAT_DIM = 2048
+    H = 50
+    STEP_LIM = 200
+    FEAT_STATS = REPO / "vla_residual/feat_stats_rt_vlm17_head.npz"
+    EMBODIMENT = ["aloha-agilex"]
+    CENTER_CROP, WRIST_CAM = False, True
+elif POLICY == "oft":
+    # RLinf examples/embodiment/config/robotwin_<task>_grpo_openvlaoft.yaml (+ env/robotwin_<task>.yaml)
+    _OFT_STEP_LIM = {"place_container_plate": 150, "handover_block": 400}
+    assert TASK in _OFT_STEP_LIM, f"RT_TASK must be one of {list(_OFT_STEP_LIM)}, got {TASK}"
+    CKPT = os.environ.get("RT_CKPT", f"/workspace/data0/t061/ckpt/RLinf-OpenVLAOFT-RoboTwin-SFT-{TASK}")
+    FEAT_LAYER = 32  # last Llama-2 layer output (= hidden_states[-1], what the action-token logits are read from)
+    FEAT_DIM = 4096
+    H = 25
+    STEP_LIM = _OFT_STEP_LIM[TASK]
+    FEAT_STATS = REPO / f"vla_residual/feat_stats_oft_{TASK}.npz"
+    EMBODIMENT = ["piper", "piper", 0.6]
+    CENTER_CROP, WRIST_CAM = True, False
+else:
+    raise SystemExit(f"[rt_core] unknown RT_POLICY={POLICY!r}")
+OBS_DIM = FEAT_DIM + ADIM + 3 * ADIM + 1  # pi0.5 2105, OFT 4153
 
 DR_CLEAN = dict(random_background=False, cluttered_table=False, clean_background_rate=1, random_head_camera_dis=0,
                 random_table_height=0, random_light=False, crazy_random_light_rate=0)
@@ -65,7 +87,7 @@ def setup_env_vars():
     if cvd not in allowed:
         raise SystemExit(f"[rt_core] CUDA_VISIBLE_DEVICES must be one of {allowed}, got {cvd!r}")
     os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
-    os.environ.setdefault("ROBOT_PLATFORM", "ALOHA")
+    os.environ.setdefault("ROBOT_PLATFORM", "ALOHA")  # OFT: prismatic constants (chunk 25, 14-D, BOUNDS norm)
     os.environ["ASSETS_PATH"] = str(RT_ROOT)
     os.environ.setdefault("EMBODIED_PATH", str(RLINF / "examples/embodiment"))
     for p in (str(RT_ROOT), str(RLINF)):
@@ -186,7 +208,12 @@ _INNER = {}
 def get_vla():
     global _VLA
     if _VLA is None:
-        _VLA = FrozenPi05()
+        if POLICY == "oft":
+            from vla_residual.rt_oft import FrozenOFT
+
+            _VLA = FrozenOFT()
+        else:
+            _VLA = FrozenPi05()
     return _VLA
 
 
@@ -196,17 +223,17 @@ def inner_cfg(num_envs, dr="clean", save_dir="/tmp/t058_rt"):
 
     return OmegaConf.create({
         "env_type": "robotwin", "total_num_envs": num_envs, "auto_reset": False, "ignore_terminations": True,
-        "reward_coef": 1.0, "use_custom_reward": True, "use_rel_reward": True, "center_crop": False, "seed": 0,
+        "reward_coef": 1.0, "use_custom_reward": True, "use_rel_reward": True, "center_crop": CENTER_CROP, "seed": 0,
         "group_size": 1, "use_fixed_reset_state_ids": True, "max_steps_per_rollout_epoch": 10 ** 6,
         "max_episode_steps": 10 ** 6, "is_eval": True, "assets_path": str(RT_ROOT), "seeds_path": None,
         "video_cfg": {"save_video": False, "info_on_video": False, "video_base_dir": save_dir},
         "enable_offload": False, "camera_near": 0.01,
         "task_config": {
             "task_name": TASK, "step_lim": 10 ** 6, "planner_backend": "mplib", "render_freq": 0, "episode_num": 100,
-            "use_seed": False, "save_freq": 15, "embodiment": ["aloha-agilex"], "language_num": 100,
+            "use_seed": False, "save_freq": 15, "embodiment": list(EMBODIMENT), "language_num": 100,
             "domain_randomization": dict(DR_PRESETS[dr]),
             "camera": {"head_camera_type": "D435", "wrist_camera_type": "D435", "collect_head_camera": True,
-                       "collect_wrist_camera": True},
+                       "collect_wrist_camera": WRIST_CAM},
             "data_type": {"rgb": True, "third_view": False, "depth": False, "pointcloud": False, "observer": False,
                           "endpose": False, "qpos": True, "mesh_segmentation": False, "actor_segmentation": False},
             "pcd_down_sample_num": 1024, "pcd_crop": True, "save_path": save_dir,
@@ -219,6 +246,10 @@ def inner_cfg(num_envs, dr="clean", save_dir="/tmp/t058_rt"):
 def build_inner(num_envs, dr="clean"):
     from rlinf.envs.sim.robotwin.robotwin_env import RoboTwinEnv
 
+    if CENTER_CROP:  # T061: RLinf's crop needs tensorflow; numpy port (rt_oft.center_crop_np)
+        from vla_residual.rt_oft import install_center_crop
+
+        install_center_crop()
     env = RoboTwinEnv(inner_cfg(num_envs, dr), num_envs=num_envs, seed_offset=0, total_num_processes=1,
                       worker_info=None, record_metrics=False)
     return env
