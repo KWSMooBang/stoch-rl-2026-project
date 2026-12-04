@@ -18,6 +18,7 @@ OUT=/outputs/StochRL
 CK=/workspace/data0/t061/ckpt
 MAX_FAIL=${MAX_FAIL:-5}
 TOTAL=27
+RUN_SCRIPT=${RUN_SCRIPT:-vla_residual/run_t061b.sh}   # 2026-12-05: run_t061b = OOM fix (restart every 3 updates, clear_cache 1)
 
 log() { echo "[$(date -Is)] $*"; }
 lowest_free() { nvidia-smi --query-gpu=index,memory.used --format=csv,noheader,nounits | awk -F', ' '$2<1000 {print $1; exit}'; }
@@ -46,6 +47,7 @@ for spec in "$@"; do
   IFS=: read -r BASE TASK ALGO SEED HOURS LOGSTD <<< "$spec"
   EXTRA=(); [ -n "${LOGSTD:-}" ] && EXTRA=("actor.model.vr_init.init_logstd=$LOGSTD")
   n=0; fails=0; stuck=0
+  [ "$(last_ckpt "$BASE")" -ge $TOTAL ] && { log "$BASE already at step $TOTAL: skip"; continue; }
   while true; do
     until ok_submit; do sleep 60; done
     sleep 20; ok_submit || continue
@@ -58,7 +60,7 @@ for spec in "$@"; do
     ID=$BASE; [ $n -gt 0 ] && ID=$BASE-r$n
     while [ -e "$OUT/runs/$ID" ]; do n=$((n+1)); ID=$BASE-r$n; done
     log "submit $ID (used $U GPU-h, remaining est $REM, resume from step $C0)"
-    RUN_HOURS=$(awk -v h="$REM" 'BEGIN{printf "%.2f", h*1.4+0.3}') /harness/launch.sh "$ID" 1 vla_residual/run_t061.sh "$TASK" "$ALGO" "$SEED" "${EXTRA[@]}"
+    RUN_HOURS=$(awk -v h="$REM" 'BEGIN{printf "%.2f", h*1.4+0.3}') /harness/launch.sh "$ID" 1 $RUN_SCRIPT "$TASK" "$ALGO" "$SEED" "${EXTRA[@]}"
     n=$((n+1))
     while [ "$(cat "$OUT/runs/$ID/STATUS" 2>/dev/null)" = queued ]; do sleep 30; done
     sleep 90
