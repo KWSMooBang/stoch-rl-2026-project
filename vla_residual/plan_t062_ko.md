@@ -68,3 +68,11 @@ T059/T060의 OOM 대책을 그대로 쓴다. env 4 × 16 epoch, GRPO group 8 = �
   - train 64 episode, 장치 피크 17.4 GB, 0.137 GPU-h
   - 0이 아닌 물리 GPU에서도 정상으로 돈다.
 - 예산을 다시 맞췄다: 하네스 밖 0.093 + 0.137 = 0.23 → `t062/BUDGET` = **19.27**
+- **하이브리드 체인(L1 12-05, 21:26 재기동)**: 하네스는 가장 낮은 빈 GPU만 주는데 GPU 1–3이 늘 비어 있어서, 하네스로는 GPU 4/5를 받을 수 없다.
+  - GPU 0 몫은 하네스로 낸다.
+  - GPU 4/5 몫은 `vla_residual/t062_offrun.sh`로 하네스 밖에서 돌린다.
+    - /harness/launch.sh의 1·2단계를 그대로 흉내 낸다: `runs/<id>`의 git_sha·patch·meta(`offharness=1`)·STATUS·gpus·started/ended_at·stdout.log, RUN_HOURS timeout, `.results.lock` 아래 results.tsv 한 줄
+    - run 내내 `gpu<G>.lock`과 하네스의 `/queue/locks/<uuid>.lock`을 잡는다.
+    - 시작과 끝을 `t062/offharness.log`에 적는다.
+  - 예산 used는 results.tsv의 t062-* 합이다. 하네스 밖 run도 여기에 들어가므로 이중으로 세지 않는다.
+- 21:29 `t062-ppo-s1`이 하네스 GPU 0에서, 21:31 `t062-ppo-s2`가 하네스 밖 GPU 5에서 돌기 시작했다. P2/P3은 GO_P2를 기다린다.
