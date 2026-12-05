@@ -32,6 +32,7 @@ T053–T056 결과(2026-12-02): ③ oracle 입력 0.719/0.617(표현 병목 아�
 T057 SAC 붕괴 원인 진단(temperature 가설 + 공통 off-policy 경로 + DAgger 라벨) 뒤 재학습, GPU 2(T058이 GPU 0을 예약하기 전에는 0도 허용), 상한 3.6. T058 RoboTwin π0.5 residual PPO·GRPO, GPU 0, 1단계(설치·base·이식 검증·비용) 상한 2.0 뒤 L1/사람 GO — 사람 지시 2026-12-03. T058 2단계 GO(GRPO+PPO 27 업데이트, 상한 6.8), T057은 UNITAS가 쓰지 않을 때 GPU 1 사용 허용 — 사람 승인 2026-12-03. T058 상한 7.3으로 상향, T054 mixcost 생략 — 사람 2026-12-03.
 T058 2단계 run 6개 모두 GPU 0 OOM으로 실패(2.76 GPU-h, -r2 첫 평가 0.664/0.648 vs base 0.500/0.484) → T059로 GPU 0 하나에서 OOM 대책(env 6, expandable_segments, 3 업데이트마다 ckpt·재개) 뒤 GRPO+PPO 재학습, 상한 8.0(T058 합계 약 11.5) — 사람 선택 2026-12-03.
 보고서 framing(유계 가우시안 residual = flow-matching VLA 위의 likelihood 계산 가능한 싼 탐색층) 보강 실험(2026-12-04 사람 선택): T060 RoboTwin π0.5 — A3 clean 평가, A2 분산 분해, A1 GRPO seed 1·2, C1 σ sweep(GO 뒤), 상한 14.0; T061 OpenVLA-OFT base place_container_plate·handover_block — 이식 관문 2.5 후 GO; T057 SAC(사람 승인 대기). RoboTwin은 GPU 0만, gpu0.lock으로 T060·T061을 차례로. T061 2단계 GO(place_container_plate σ−1.5, handover_block σ−2.5, 상한 8.5) — 사람 2026-12-04. T061 상한 9.5로 상향(handover_block 진행) — 사람 2026-12-05.
+추가 실험(2026-12-05 사람 선택, GPU 0만): T062 RoboTwin π0.5 PPO seed 1·2, α ablation(×0.5, ×2), σ sweep seed 1(−2.5, −0.5), 상한 19.5(P2·P3는 GO_P2 뒤); T063 π0 base RoboTwin GRPO s0 + 분산 분해, 상한 5.0; T064 residual 행동 분석(CPU 위주, GPU 1.0 이하).
 
 ## 현재 (2026-11-19 사람 지시): frozen π0.5(ManiSkill PutOnPlate) + residual RL을 PPO·GRPO·SAC·CrossQ·DAgger로 비교 (T022, GPU 0/1, 상한 10 GPU-h)
 T021은 범위 축소: 알고리즘 smoke(PickCube MLP)와 RLinf 구현 요약까지만.
