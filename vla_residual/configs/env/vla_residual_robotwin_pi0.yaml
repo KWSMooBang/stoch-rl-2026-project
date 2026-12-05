@@ -1,0 +1,38 @@
+# T063: = vla_residual_robotwin.yaml for the frozen pi0 base (RLinf-Pi0-RoboTwin-SFT-adjust_bottle, run with RT_POLICY=pi0); only alpha differs.
+# T058: frozen pi0.5 (RLinf-Pi05-RoboTwin-SFT-adjust_bottle) inside a RoboTwin adjust_bottle env; RL action = 14-D
+# residual per decision (vla_residual/rt_core.py). env_type stays "maniskill" so RLinf's action formatting is the
+# panda passthrough; vla_residual.rlinf_ext swaps the class (backend: robotwin).
+env_type: maniskill
+total_num_envs: null
+auto_reset: False
+ignore_terminations: False
+use_rel_reward: False
+reward_mode: only_success
+seed: 0
+group_size: 1
+use_fixed_reset_state_ids: False
+max_steps_per_rollout_epoch: 4   # decisions (1 decision = exec_len actions)
+max_episode_steps: 4
+rollout_epoch: 1
+video_cfg:
+  save_video: False
+  info_on_video: False
+  video_base_dir: ${runner.logger.log_path}/video/train
+enable_offload: False
+vla_residual:
+  backend: robotwin
+  split: train
+  dr: rand           # RoboTwin domain randomization preset (rt_core.DR_PRESETS; rand = RLinf robotwin_adjust_bottle default)
+  exec_len: 50       # actions executed per decision (pi0.5 horizon 50)
+  max_decisions: 4   # exec_len * max_decisions = 200 = RoboTwin step_lim of the SFT eval
+  squash: tanh
+  # alpha (rad for joints, gripper units 0..1): see /outputs/StochRL/t058/plan_ko.md (base-chunk statistics)
+  # = 0.1 x q90 of the base within-chunk joint range (max over arms, clean held-out base, 256 chunks); gripper 0.5
+  # T063 pi0: same rule on the pi0 clean held-out base (64 ep x 4 decisions = 256 chunks, /outputs/StochRL/t063/base/alpha.json)
+  alpha: [0.08, 0.23, 0.22, 0.24, 0.05, 0.08, 0.5, 0.08, 0.23, 0.22, 0.24, 0.05, 0.08, 0.5]
+  n_eval: 128
+  eval_noise_rep: 0
+  seed_group: 0      # T059: >0 -> episodes share one seed in groups of this size, spanning seed_group // num_envs consecutive resets
+init_params:
+  id: robotwin_adjust_bottle
+  num_envs: null

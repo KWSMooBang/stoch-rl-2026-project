@@ -34,18 +34,26 @@ import torch
 REPO = Path(__file__).resolve().parents[1]
 RLINF = Path(os.environ.get("RC_RLINF", str(REPO / "third_party" / "RLinf")))
 RT_ROOT = Path(os.environ.get("RT_ROBOTWIN", "/workspace/data0/t058/RoboTwin"))
-CKPT = os.environ.get("RT_CKPT", "/workspace/data0/t058/ckpt/RLinf-Pi05-RoboTwin-SFT-adjust_bottle")
+# T063: RT_POLICY=pi0 -> RLinf-Pi0-RoboTwin-SFT-adjust_bottle (pi0: continuous state token in the suffix, no
+# discrete state in the prompt, 4 Euler steps, max_token_len 48 = RLinf robotwin_adjust_bottle_ppo_openpi.yaml +
+# model/pi0.yaml). Default pi05 is the T058-T060 setting, unchanged.
+POLICY = os.environ.get("RT_POLICY", "pi05")
+assert POLICY in ("pi05", "pi0"), POLICY
+_CKPT_DEFAULT = {"pi05": "/workspace/data0/t058/ckpt/RLinf-Pi05-RoboTwin-SFT-adjust_bottle",
+                 "pi0": "/workspace/data0/t063/ckpt/RLinf-Pi0-RoboTwin-SFT-adjust_bottle"}[POLICY]
+CKPT = os.environ.get("RT_CKPT", _CKPT_DEFAULT)
 TASK = "adjust_bottle"
-FEAT_LAYER = 17
+FEAT_LAYER = 17  # last of the 18 PaliGemma (Gemma-2B) layers, both pi0 and pi0.5
 FEAT_DIM = 2048
 ADIM = 14
 H = 50
-NUM_DENOISE = 5
+NUM_DENOISE = 5 if POLICY == "pi05" else 4
 STEP_LIM = 200
 GRIP = (6, 13)
 OBS_DIM = FEAT_DIM + ADIM + 3 * ADIM + 1  # 2105
 SUM_SCALE = torch.tensor([0.2] * 6 + [1.0] + [0.2] * 6 + [1.0])
-FEAT_STATS = REPO / "vla_residual/feat_stats_rt_vlm17_head.npz"
+FEAT_STATS = Path(os.environ.get("RT_FEAT_STATS", str(REPO / ("vla_residual/feat_stats_rt_vlm17_head.npz" if POLICY == "pi05"
+                                                                  else "vla_residual/feat_stats_rt_pi0_vlm17_head.npz"))))
 SEEDS_DIR = RLINF / "rlinf/envs/sim/robotwin/seeds"
 
 DR_CLEAN = dict(random_background=False, cluttered_table=False, clean_background_rate=1, random_head_camera_dis=0,
@@ -82,6 +90,18 @@ def load_seeds(split):
 def model_cfg(path=CKPT):
     from omegaconf import OmegaConf
 
+    if POLICY == "pi0":
+        return OmegaConf.create({
+            "model_path": path, "model_type": "openpi", "precision": None, "pi05": False, "is_lora": False,
+            "num_action_chunks": H, "action_dim": ADIM, "use_proprio": True, "num_steps": NUM_DENOISE,
+            "add_value_head": False,
+            "openpi": {"task": "eval", "config_name": "pi0_aloha_robotwin", "num_images_in_input": 3,
+                       "action_chunk": H, "num_steps": NUM_DENOISE, "action_env_dim": ADIM, "model_action_dim": 32,
+                       "paligemma_variant": "gemma_2b", "action_expert_variant": "gemma_300m", "max_token_len": 48,
+                       "discrete_state_input": False, "torch_compile": False, "add_value_head": False,
+                       "noise_level": 0.5, "noise_method": "flow_sde", "train_expert_only": True,
+                       "detach_critic_input": True},
+        })
     return OmegaConf.create({
         "model_path": path, "model_type": "openpi", "precision": None, "pi05": True, "is_lora": False,
         "num_action_chunks": H, "action_dim": ADIM, "use_proprio": True, "num_steps": NUM_DENOISE,
@@ -96,7 +116,7 @@ def model_cfg(path=CKPT):
 
 
 class FrozenPi05:
-    """Frozen pi0.5 RoboTwin SFT; act() returns the H x 14 absolute joint chunk and the pooled layer-17 head-image
+    """Frozen pi0.5 (or pi0, RT_POLICY=pi0) RoboTwin SFT; act() returns the H x 14 absolute joint chunk and the pooled layer-17 head-image
     feature computed in the same forward (observe-only hook)."""
 
     def __init__(self, device="cuda"):

@@ -75,10 +75,10 @@ def load_policy(name, init_logstd=-1.5):
     return m.eval()
 
 
-def make_env(B):
+def make_env(B, env_yaml=ENV_YAML):
     from omegaconf import OmegaConf
 
-    y = OmegaConf.load(ENV_YAML).vla_residual
+    y = OmegaConf.load(env_yaml).vla_residual
     cfg = OmegaConf.create({"seed": 0, "auto_reset": False, "ignore_terminations": False, "group_size": 1,
                             "video_cfg": {}, "vla_residual": {
                                 "split": "train", "exec_len": int(y.exec_len), "max_decisions": int(y.max_decisions),
@@ -147,6 +147,7 @@ def main():
     ap.add_argument("--rep", type=int, default=0)
     ap.add_argument("--B", type=int, default=4)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--env_yaml", default=str(ENV_YAML), help="T063: pi0 alpha lives in vla_residual_robotwin_pi0.yaml")
     a = ap.parse_args()
     R.setup_env_vars()
     os.environ.setdefault("RT_CLEAR_CACHE_FREQ", "8")
@@ -157,9 +158,10 @@ def main():
     g = torch.Generator().manual_seed(a.seed)
     states = [pool[i] for i in torch.randperm(len(pool), generator=g)[:a.n_states].tolist()]
     pol = load_policy(a.policy)
-    env = make_env(a.B)
+    env = make_env(a.B, a.env_yaml)
     meta = dict(policy=a.policy, name=name, states=states, seed=a.seed, rep=a.rep, B=a.B, group=G,
-                logstd=pol.actor_logstd.detach().flatten().tolist(), gpu=os.environ.get("CUDA_VISIBLE_DEVICES"))
+                logstd=pol.actor_logstd.detach().flatten().tolist(), env_yaml=a.env_yaml,
+                policy_base=R.POLICY, gpu=os.environ.get("CUDA_VISIBLE_DEVICES"))
     mf = out / "meta.json"
     if mf.exists():
         old = json.loads(mf.read_text())
