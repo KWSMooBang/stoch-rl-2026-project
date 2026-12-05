@@ -63,3 +63,8 @@ T059/T060의 OOM 대책을 그대로 쓴다. env 4 × 16 epoch, GRPO group 8 = �
   - 첫 GPU 4 smoke는 "Permission denied"로 실행되지 않았다.
   - 권한을 고쳐 다시 커밋했다. 그 전까지 하네스 제출은 없었으므로 실패한 run도 없다.
 - GPU 4/5 smoke(PPO, 1 업데이트, run_t062.sh, `GPUJOB_GPU="4 5"`)는 GPU가 빌 때까지 기다리게 해 두었다. 결과는 `t062/offharness.log`의 smoke-gpu45-ppo 항목에 남는다.
+- **GPU 4 smoke 결과**(PPO seed 1, 1 업데이트, run_t062.sh, 21:06)
+  - placement `{actor:4,env:4,rollout:4}`에서 RLinf 구간이 rc 0으로 끝났다. 래퍼 rc 6은 1 업데이트라 ckpt가 없어서이고 예상대로다.
+  - train 64 episode, 장치 피크 17.4 GB, 0.137 GPU-h
+  - 0이 아닌 물리 GPU에서도 정상으로 돈다.
+- 예산을 다시 맞췄다: 하네스 밖 0.093 + 0.137 = 0.23 → `t062/BUDGET` = **19.27**
