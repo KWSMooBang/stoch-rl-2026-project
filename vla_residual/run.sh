@@ -19,7 +19,7 @@ case $ALGO in ppo|grpo|sac|crossq|dagger) ;; *) echo "unknown algo $ALGO" >&2; e
 RUN_ID=${RUN_ID:-t022-$ALGO-s$SEED}
 RUN_DIR=${RUN_DIR:-/workspace/stochrl_t022/scratch/$RUN_ID}
 mkdir -p "$RUN_DIR"
-[ -e "$RLINF/rlinf/envs/sim/maniskill/assets" ] || ln -s /workspace/stochrl_t016/maniskill_assets "$RLINF/rlinf/envs/sim/maniskill/assets"
+[ -e "$RLINF/rlinf/envs/sim/maniskill/assets" ] || ln -sfn ${VR_ASSETS:-/workspace/stochrl_t042/maniskill_assets} "$RLINF/rlinf/envs/sim/maniskill/assets"
 export EMBODIED_PATH=$RLINF/examples/embodiment
 export PYTHONPATH=$RLINF:$WT${PYTHONPATH:+:$PYTHONPATH}
 export RLINF_EXT_MODULE=vla_residual.rlinf_ext
@@ -29,7 +29,7 @@ export TOKENIZERS_PARALLELISM=false HF_HOME=${HF_HOME:-/cache/huggingface}
 # NOTE: no expandable_segments (breaks CUDA IPC between Ray workers: pidfd_getfd not permitted)
 export RC_POLICY_MB=${RC_POLICY_MB:-8}   # pi0.5 micro-batch (activation memory; whole-GPU peak ~19-21 GB at 16)
 export RAY_DEDUP_LOGS=0 HYDRA_FULL_ERROR=1
-export RAY_TMPDIR=/tmp/ray_t022_${RUN_ID}${VR_TMP_SUFFIX:-}
+export RAY_TMPDIR=${VR_RAY_ROOT:-/tmp}/ray_t022_${RUN_ID}${VR_TMP_SUFFIX:-}   # T064: VR_RAY_ROOT (root fs 96%)
 CFGDIR=$HERE/configs; CFG=t022_$ALGO
 
 COMMON=(

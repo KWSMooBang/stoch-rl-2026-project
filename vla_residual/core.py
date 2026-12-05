@@ -361,6 +361,25 @@ def crn_seed(env_seed, rollout, group, dec):
 
 
 # ---------------------------------------------------------------- RLinf-compatible env
+def _dl_img(wobs):
+    """T064: main camera images [B,h,w,3] uint8 at 1/VR_DEC_LOG_STRIDE resolution (None if not rendered)."""
+    if wobs is None or wobs.get("main_images", None) is None:
+        return None
+    st = int(os.environ.get("VR_DEC_LOG_STRIDE", "4"))
+    x = wobs["main_images"]
+    x = x.cpu().numpy() if isinstance(x, torch.Tensor) else np.asarray(x)
+    return np.ascontiguousarray(x[:, ::st, ::st]).astype(np.uint8)
+
+
+def _dl_priv(env, once):
+    """T064: privileged decision-boundary state (analysis only; never in "states")."""
+    ps, dp = priv_state(env), dist_progress(env)
+    out = dict(ee=ps["ee"], carrot=ps["carrot"], plate=ps["plate"], grasp=ps["grasp"], fingers=ps["fingers"],
+               on_target=ps["on_target"], carrot_w=dp["carrot"], plate_w=dp["plate"], tcp_w=dp["tcp"],
+               d_tcp=dp["d_tcp"], d_xy=dp["d_xy"], p=dp["p"], xy_ok=dp["xy_ok"], once=once)
+    return {k: v.detach().float().cpu().numpy() for k, v in out.items()}
+
+
 class ResidualVLAEnv:
     """RLinf env (ManiskillEnv interface subset used by EnvWorker): reset / chunk_step / properties."""
 
@@ -497,6 +516,9 @@ class ResidualVLAEnv:
             self.dp_ended = torch.zeros(B, dtype=torch.bool, device=self.dev)
             print(f"[vla_residual] dist progress on (score_mode={self.score_mode}) ({self.split})", flush=True)
         self._t0 = __import__("time").time()
+        # T064: per-decision log (eval split only; VR_DEC_LOG=1) -> $VR_LOG_DIR/declog/e<eval>_b<batch>.npz, analysis only
+        self.declog = os.environ.get("VR_DEC_LOG", "0") == "1" and self.split == "eval" and bool(self.log_dir)
+        self._dl, self._dl_batch = None, 0
 
     def _log(self, name, rows):
         if not self.log_dir or not rows:
@@ -682,6 +704,9 @@ class ResidualVLAEnv:
                 self.dp[k][mask] = 0
             self._dp_update(dist_progress(self.inner), mask)
         self._obs_cache = self._obs(mask)
+        if self.declog and len(idx) == B:
+            self._dl = dict(eids=self.eids.clone().numpy(), frames=[_dl_img(wobs)], ps=[], u=[], a_base=[], a=[],
+                            s_any=[], s_end=[])
         if self.log_rollouts and len(idx) == B:
             self._rb = dict(states=[], u=[], eids=self.eids.clone(), rollout=self.train_rollout,
                             done_dec=torch.full((B,), -1, dtype=torch.long), once=None)
@@ -765,14 +790,23 @@ class ResidualVLAEnv:
         B = self.num_envs
         succ_any = torch.zeros(B, dtype=torch.bool, device=self.dev)
         wobs = info = None
+        dl = self._dl if self.declog else None
+        if dl is not None:
+            dl["ps"].append(_dl_priv(self.inner, self.success_once))
+            dl["u"].append(u.cpu().numpy()); dl["a_base"].append(self.a_base.cpu().numpy()); dl["a"].append([])
         for k in range(C.K):
             if delta is None:
                 a = self._a_exp.clamp(self.lo, self.hi)
             else:
                 a = (self.a_base[:, k] + delta).clamp(self.lo, self.hi)
+            if dl is not None:
+                dl["a"][-1].append(a.cpu().numpy())
             wobs, _, _, _, info = self._sim_step(a, render=(k == C.K - 1))
             succ_any |= info["success"].to(self.dev).bool()
         succ_end = info["success"].to(self.dev).bool()
+        if dl is not None:
+            dl["frames"].append(_dl_img(wobs))
+            dl["s_any"].append(succ_any.cpu().numpy()); dl["s_end"].append(succ_end.cpu().numpy())
         if gate_rows is not None:
             for i, r in enumerate(gate_rows):  # privileged labels, analysis only
                 r["succ_any"] = bool(succ_any[i]); r["now_after"] = bool(succ_end[i])
@@ -810,6 +844,8 @@ class ResidualVLAEnv:
             "return": self.returns.clone(), "episode_len": (self.dec * C.K).clone(),
             "reward": self.returns / (self.dec * C.K).clamp(min=1)}}
         fin = torch.nonzero(dones).flatten().tolist()
+        if dl is not None and bool(dones.all()):
+            self._dump_dl()
         if self.split == "eval":
             self._log("eval_episodes.jsonl", [dict(eval=self.eval_count, eid=int(self.eids[i]),
                                                    success_once=bool(self.success_once[i]),
@@ -858,6 +894,24 @@ class ResidualVLAEnv:
         self._obs_cache = {k: v.clone() for k, v in obs.items()}
         rew = reward[:, None]
         return [obs], rew, term[:, None], trunc[:, None], [infos]
+
+    def _dump_dl(self):
+        import numpy as np
+
+        dl, self._dl = self._dl, None
+        dl["ps"].append(_dl_priv(self.inner, self.success_once))  # state after the last decision
+        d = os.path.join(self.log_dir, "declog")
+        os.makedirs(d, exist_ok=True)
+        ps = {k: np.stack([p[k] for p in dl["ps"]], 1) for k in dl["ps"][0]}  # [B, T+1, ...]
+        fr = dl["frames"]
+        np.savez_compressed(os.path.join(d, f"e{self.eval_count}_b{self._dl_batch}.npz"), eids=dl["eids"],
+                            u=np.stack(dl["u"], 1), a_base=np.stack(dl["a_base"], 1),
+                            a=np.stack([np.stack(x, 1) for x in dl["a"]], 1), s_any=np.stack(dl["s_any"], 1),
+                            s_end=np.stack(dl["s_end"], 1), alpha=self.alpha.cpu().numpy(),
+                            lo=np.asarray(torch.as_tensor(self.lo).cpu()), hi=np.asarray(torch.as_tensor(self.hi).cpu()),
+                            **({"frames": np.stack(fr, 1)} if all(f is not None for f in fr) else {}),
+                            **{"ps_" + k: v for k, v in ps.items()})
+        self._dl_batch += 1
 
     def _vhat_score(self, reward, term, dones, v, p):
         """T048: called right after the sparse reward of the decision is known (self.dec already incremented).

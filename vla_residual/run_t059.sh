@@ -20,8 +20,11 @@ RLINF=$WT/third_party/RLinf
 PY=${T058_PY:-/workspace/data0/t058/venv/bin/python}
 
 # ---- GPU guard (human instruction 2026-12-03: RoboTwin on GPU 0 only) ----
-export VR_ALLOWED_GPUS=0
-[ "${CUDA_VISIBLE_DEVICES:-none}" = "0" ] || { echo "[t059] REFUSE: CUDA_VISIBLE_DEVICES='${CUDA_VISIBLE_DEVICES:-}' (GPU 0 only)" >&2; exit 3; }
+# T064 (human instruction 2026-12-05): caller may widen to a subset of {0,4,5} via VR_ALLOWED_GPUS; GPU 1/2/3 never
+export VR_ALLOWED_GPUS=${VR_ALLOWED_GPUS:-0}
+for g in $VR_ALLOWED_GPUS; do case $g in 0|4|5) ;; *) echo "[t059] REFUSE: VR_ALLOWED_GPUS has $g" >&2; exit 3 ;; esac; done
+case " $VR_ALLOWED_GPUS " in *" ${CUDA_VISIBLE_DEVICES:-none} "*) ;;
+  *) echo "[t059] REFUSE: CUDA_VISIBLE_DEVICES='${CUDA_VISIBLE_DEVICES:-}' (allowed: $VR_ALLOWED_GPUS)" >&2; exit 3 ;; esac
 GPU=$CUDA_VISIBLE_DEVICES
 case $ALGO in ppo|grpo) ;; *) echo "unknown algo $ALGO" >&2; exit 2 ;; esac
 

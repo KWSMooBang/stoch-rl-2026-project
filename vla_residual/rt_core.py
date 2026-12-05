@@ -233,12 +233,25 @@ def install_recorder(task):
     def check_success():
         ok = bool(orig(task))
         task._rt_any = task._rt_any or ok
+        tr = getattr(task, "_rt_trace", None)
+        if tr is not None:  # T064 decision log: every 10th physics step (analysis only, read-only)
+            task._rt_tk = getattr(task, "_rt_tk", 0) + 1
+            if task._rt_tk % 10 == 1:
+                tr.append(trace_row(task, ok))
         return False
 
     task._rt_orig_cs = lambda: bool(orig(task))
     task._rt_any = False
     task.check_success = check_success
     task._rt_rec = True
+
+
+def trace_row(task, ok):
+    """T064 privileged per-step state: bottle functional point xyz, left/right gripper value, success now."""
+    fp = np.asarray(task.bottle.get_functional_point(0), dtype=np.float64).reshape(-1)[:3]
+    r = task.robot
+    return [float(fp[0]), float(fp[1]), float(fp[2]), float(r.get_left_gripper_val()),
+            float(r.get_right_gripper_val()), float(ok)]
 
 
 def fix_instruction(sub, seed):
@@ -307,6 +320,12 @@ class RTBatch:
         any_ = [bool(self.venv.envs[i].task._rt_any) for i in idx]
         end = [self.venv.envs[i].task._rt_orig_cs() for i in idx]
         return self.inner._extract_obs_image(raws), any_, end
+
+
+def _small(img):
+    """T064: uint8 HxWx3 camera image at half resolution (decision-log frames)."""
+    x = img.cpu().numpy() if isinstance(img, torch.Tensor) else np.asarray(img)
+    return np.ascontiguousarray(x[::2, ::2]).astype(np.uint8)
 
 
 def obs_select(obs, idx):
@@ -384,6 +403,9 @@ class ResidualRoboTwinEnv:
         self.res_abs = torch.zeros(B, device=self.dev)
         self.clip_frac = torch.zeros(B, device=self.dev)
         self._t0 = time.time()
+        # T064: per-decision log (eval split only; VR_DEC_LOG=1) -> $VR_LOG_DIR/declog/s<seed>.npz, analysis only
+        self.declog = os.environ.get("VR_DEC_LOG", "0") == "1" and self.split == "eval" and bool(self.log_dir)
+        self._ep = [None] * B
 
     def _log(self, name, rows):
         if not self.log_dir or not rows:
@@ -499,6 +521,13 @@ class ResidualRoboTwinEnv:
         self.clip_frac[di] = 0
         self._logged[idx] = False
         self._make_obs(wobs, idx)
+        if self.declog:
+            for j, i in enumerate(idx):
+                t = self.rt.venv.envs[i].task
+                self._ep[i] = dict(seed=int(self.seeds[i]), qpose_tag=int(t.qpose_tag), model_id=int(t.model_id),
+                                   instr=str(self.rt.instr[i]), frames=[_small(wobs["main_images"][j])],
+                                   start=[trace_row(t, False)], u=[], a_base=[], a=[], qpos=[], trace=[], s_any=[],
+                                   s_end=[])
         self._obs_cache = self._obs()
         return {k: v.clone() for k, v in self._obs_cache.items()}, {}
 
@@ -521,8 +550,23 @@ class ResidualRoboTwinEnv:
         act = (~self.done).nonzero().flatten().tolist() if not self.ignore_terminations else list(range(B))
         succ_any = torch.zeros(B, dtype=torch.bool, device=self.dev)
         succ_end = torch.zeros(B, dtype=torch.bool, device=self.dev)
+        if act and self.declog:
+            for i in act:
+                t = self.rt.venv.envs[i].task
+                t._rt_trace, t._rt_tk = [], 0
+                ep = self._ep[i]
+                ep["u"].append(u[i].cpu().numpy()); ep["a_base"].append(base[i].cpu().numpy())
+                ep["a"].append(a[i].cpu().numpy()); ep["qpos"].append(self.qpos[i].cpu().numpy())
         if act:
             wobs, any_, end = self.rt.step(act, a[act].cpu().numpy().astype(np.float64))
+            if self.declog:
+                for j, i in enumerate(act):
+                    t = self.rt.venv.envs[i].task
+                    ep = self._ep[i]
+                    ep["trace"].append(np.asarray(t._rt_trace + [trace_row(t, bool(end[j]))], dtype=np.float32))
+                    t._rt_trace = None
+                    ep["frames"].append(_small(wobs["main_images"][j]))
+                    ep["s_any"].append(bool(any_[j])); ep["s_end"].append(bool(end[j]))
             ai = torch.as_tensor(act, device=self.dev)
             succ_any[ai] = torch.tensor(any_, device=self.dev)
             succ_end[ai] = torch.tensor(end, device=self.dev)
@@ -555,6 +599,8 @@ class ResidualRoboTwinEnv:
                 for i in fin if not self._logged[i]]
         self._log("eval_episodes.jsonl" if self.split == "eval" else "train_episodes.jsonl", rows)
         for i in fin:
+            if self.declog and not self._logged[i] and self._ep[i] is not None:
+                self._dump_ep(i)
             self._logged[i] = True
         obs = self._obs()
         if dones.any() and self.auto_reset:
@@ -570,6 +616,21 @@ class ResidualRoboTwinEnv:
             infos["_elapsed_steps"] = dones
         self._obs_cache = {k: v.clone() for k, v in obs.items()}
         return [obs], reward[:, None], term[:, None], trunc[:, None], [infos]
+
+    def _dump_ep(self, i):
+        ep, self._ep[i] = self._ep[i], None
+        d = os.path.join(self.log_dir, "declog")
+        os.makedirs(d, exist_ok=True)
+        L = max(len(x) for x in ep["trace"])
+        tr = np.full((len(ep["trace"]), L, 6), np.nan, np.float32)
+        for k, x in enumerate(ep["trace"]):
+            tr[k, :len(x)] = x
+        np.savez_compressed(os.path.join(d, f"s{ep['seed']}.npz"), seed=ep["seed"], qpose_tag=ep["qpose_tag"],
+                            model_id=ep["model_id"], instr=ep["instr"], frames=np.stack(ep["frames"]),
+                            start=np.asarray(ep["start"], np.float32), u=np.stack(ep["u"]),
+                            a_base=np.stack(ep["a_base"]), a=np.stack(ep["a"]), qpos=np.stack(ep["qpos"]),
+                            trace=tr, s_any=np.asarray(ep["s_any"]), s_end=np.asarray(ep["s_end"]),
+                            alpha=self.alpha_cpu.numpy(), lo=self.rt.lo.numpy(), hi=self.rt.hi.numpy())
 
     def _interrupted(self):
         """The shared scenes were used by the other wrapper since our last step: truncate all in-flight episodes."""
