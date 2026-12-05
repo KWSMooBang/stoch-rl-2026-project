@@ -213,6 +213,8 @@ def main():
     cases = rescue_harm(rt, RT_BASE_TAG, ["rt-g0", "rt-g1", "rt-g2", "rt-p0"], "rt", "seed")
     cases_ms = rescue_harm(ms, MS_BASE_TAG, ["ms-g0", "ms-g1", "ms-g2"], "ms", "eid")
     stats["cases"] = dict(robotwin=cases, maniskill=cases_ms)
+    stats["fail_modes"] = dict(robotwin=fail_modes(rt, RT_BASE_TAG, ["rt-g0", "rt-g1", "rt-g2", "rt-p0"], "rt", "seed"),
+                               maniskill=fail_modes(ms, MS_BASE_TAG, ["ms-g0", "ms-g1", "ms-g2"], "ms", "eid"))
     json.dump(stats, open(OUT / "t064_stats.json", "w"), indent=1, default=float)
     print(json.dumps({k: v for k, v in stats.items() if k != "episode_level"}, indent=1, default=float)[:6000])
 
@@ -306,13 +308,18 @@ def plot_bound(stats, rt_tags):
             ax.plot(x, y, color=COL[algo], lw=1.4, label=algo if algo not in done else None)
             done.add(algo)
         ax.axvline(SAT, color="#333333", lw=0.6, ls=":")
-        ax.text(SAT, 0.05, f" 포화 {SAT}", fontsize=6.5, color="#333333")
+        ax.text(SAT, 0.55, f" 포화\n {SAT}", fontsize=6.5, color="#333333")
+        if S:
+            mx = max(float(v.max()) for v in S.values())
+            sf = 100 * float(np.mean(np.concatenate(list(S.values())) > SAT))
+            ax.text(0.98, 0.3, f"최대 |tanh μ| = {mx:.2f}\n|tanh μ|>{SAT}: {sf:.1f}%", ha="right", fontsize=6.5,
+                    transform=ax.transAxes, color="#333333")
         ax.set_xlim(0, 1)
         ax.set_ylim(0, 1.01)
         ax.set_xlabel("|tanh μ| (1 = α 경계)")
         ax.set_ylabel("누적 비율 (결정 × 차원)")
         ax.set_title(ttl)
-        ax.legend(fontsize=6.5, loc="lower right")
+        ax.legend(fontsize=6.5, loc="center right", bbox_to_anchor=(0.86, 0.12))
     save(fig, "fig_v_bound_cdf")
 
 
@@ -424,6 +431,75 @@ def rescue_harm(eps_by_tag, base_tag, pol_tags, env, key):
     return out
 
 
+def plot_state_trace(fig, gs, col, e, b, env, tag):
+    """Privileged state over the episode, base (grey) vs residual (algorithm colour)."""
+    algo = "PPO" if tag.endswith("p0") else "GRPO"
+    ax0 = fig.add_subplot(gs[0, col]); ax1 = fig.add_subplot(gs[1, col], sharex=ax0)
+    for ep, c, nm in ((b, COL["base"], "base"), (e, COL[algo], tag)):
+        if env == "rt":
+            tr = ep["trace"]  # [T, L, 6]
+            T, L = tr.shape[:2]
+            x = (np.arange(T)[:, None] + np.linspace(0, 1, L)[None]).ravel()
+            ok = np.isfinite(tr[:, :, 2]).ravel()
+            g = (tr[:, :, 4] if ep["act"] == 1 else tr[:, :, 3]).ravel()
+            ax0.plot(x[ok], tr[:, :, 2].ravel()[ok], color=c, lw=1.2, label=nm)
+            ax1.plot(x[ok], g[ok], color=c, lw=1.2)
+        else:
+            x = np.arange(ep["ps"]["d_tcp"].shape[0])
+            ax0.plot(x, ep["ps"]["d_tcp"], color=c, lw=1.2, label=nm)
+            ax1.plot(x, ep["ps"]["d_xy"], color=c, lw=1.2)
+    if env == "rt":
+        ax0.axhline(0.9, color="#333333", lw=0.5, ls=":")
+        ax0.set_ylabel("병 높이 z (m)", fontsize=6.5); ax1.set_ylabel("활성 그리퍼 (1=열림)", fontsize=6.5)
+        ax1.set_xlabel("결정 t (물리 스텝 비례)", fontsize=6.5)
+    else:
+        ax0.set_ylabel("TCP–당근 (m)", fontsize=6.5); ax1.set_ylabel("당근–접시 xy (m)", fontsize=6.5)
+        ax1.set_xlabel("결정 경계 t", fontsize=6.5)
+    for ax in (ax0, ax1):
+        ax.yaxis.tick_right(); ax.yaxis.set_label_position("right"); ax.tick_params(labelsize=6)
+    plt.setp(ax0.get_xticklabels(), visible=False)
+    ax0.legend(fontsize=6, loc="best")
+
+
+def fail_mode(e, env):
+    """Coarse outcome category of one episode from privileged state."""
+    if env == "rt":
+        tr = e["trace"]
+        z0 = float(e["start"][0][2])
+        lifted = bool(np.nanmax(tr[:, :, 2]) > z0 + 0.02)
+        if e["succ_end"]:
+            return "success"
+        if e["succ_once"]:
+            return "success_lost"
+        return "lifted_not_placed" if lifted else "never_lifted"
+    ps = e["ps"]
+    if e["succ_end"]:
+        return "success"
+    if e["succ_once"]:
+        return "success_lost"
+    return "grasped_not_placed" if (ps["grasp"] > 0.5).any() else "never_grasped"
+
+
+def fail_modes(eps_by_tag, base_tag, pol_tags, env, key):
+    """Base outcome categories, and for each policy which base categories it rescues / where its harms end up."""
+    if base_tag not in eps_by_tag:
+        return {}
+    base = {e[key]: e for e in eps_by_tag[base_tag]}
+    from collections import Counter
+
+    out = dict(base=dict(Counter(fail_mode(e, env) for e in base.values())))
+    for t in pol_tags:
+        if t not in eps_by_tag:
+            continue
+        pe = {e[key]: e for e in eps_by_tag[t]}
+        c = Counter()
+        for k, b in base.items():
+            if k in pe:
+                c[(fail_mode(b, env), fail_mode(pe[k], env))] += 1
+        out[t] = {f"{a}->{b}": n for (a, b), n in sorted(c.items())}
+    return out
+
+
 def plot_cases(eps_by_tag, base, out, pol_tags, env, key):
     """Panel: for one rescue and one harm example (first GRPO run that has one), base vs residual frames at decision
     boundaries + per-dim |tanh mu| heatmap."""
@@ -438,7 +514,7 @@ def plot_cases(eps_by_tag, base, out, pol_tags, env, key):
                 break
     if not picks:
         return
-    dims = (RT_DIMS + ["유휴 " + d for d in RT_DIMS]) if env == "rt" else MS_DIMS
+    dims = (["활성 " + d for d in RT_DIMS] + ["유휴 " + d for d in RT_DIMS]) if env == "rt" else MS_DIMS
     for kind, t, cid, e in picks:
         b = base[cid]
         fr_p, fr_b = e["frames"], b["frames"]
@@ -447,8 +523,9 @@ def plot_cases(eps_by_tag, base, out, pol_tags, env, key):
         T = e["s"].shape[0]
         idx = list(range(T + 1)) if env == "rt" else [0, 3, 6, 9, 12, 16]
         n = len(idx)
-        fig = plt.figure(figsize=(1.25 * n + 2.2, 3.6))
-        gs = fig.add_gridspec(2, n + 1, width_ratios=[1] * n + [1.6], hspace=0.15, wspace=0.05)
+        fig = plt.figure(figsize=(1.25 * n + 4.6, 2.5))
+        gs = fig.add_gridspec(2, n + 3, width_ratios=[1] * n + [1.5, 0.35, 1.6], hspace=0.12, wspace=0.05)
+        plot_state_trace(fig, gs, n + 2, e, b, env, t)
         for r, (fr, ep, nm) in enumerate(((fr_b, b, "base"), (fr_p, e, t))):
             for c, k in enumerate(idx):
                 ax = fig.add_subplot(gs[r, c])
@@ -470,9 +547,10 @@ def plot_cases(eps_by_tag, base, out, pol_tags, env, key):
         ax.set_xlabel("결정 t", fontsize=7)
         ax.grid(False)
         ax.yaxis.tick_right()
-        fig.colorbar(im, ax=ax, fraction=0.05, pad=0.25, label="|tanh μ|")
+        cb = fig.colorbar(im, ax=ax, fraction=0.04, pad=0.02, location="top")
+        cb.set_label("|tanh μ|", fontsize=6.5); cb.ax.tick_params(labelsize=6)
         ttl = "구제 (base 실패 → residual 성공)" if kind == "rescue" else "손상 (base 성공 → residual 실패)"
-        fig.suptitle(f"{'RoboTwin' if env == 'rt' else 'ManiSkill'} {ttl}: {t}, {key} {cid}", fontsize=8)
+        fig.suptitle(f"{'RoboTwin' if env == 'rt' else 'ManiSkill'} {ttl}: {t}, {key} {cid}", fontsize=8, y=1.1)
         save(fig, f"fig_iii_{kind}_{env}")
 
 
