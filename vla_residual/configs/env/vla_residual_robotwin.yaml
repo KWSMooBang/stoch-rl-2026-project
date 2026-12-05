@@ -28,6 +28,7 @@ vla_residual:
   # alpha (rad for joints, gripper units 0..1): see /outputs/StochRL/t058/plan_ko.md (base-chunk statistics)
   # = 0.1 x q90 of the base within-chunk joint range (max over arms, clean held-out base, 256 chunks); gripper 0.5
   alpha: [0.08, 0.23, 0.21, 0.23, 0.04, 0.08, 0.5, 0.08, 0.23, 0.21, 0.23, 0.04, 0.08, 0.5]
+  alpha_scale: 1.0    # T062: alpha ablation multiplier on all 14 dims (grippers included); 1.0 = alpha as above
   n_eval: 128
   eval_noise_rep: 0
   seed_group: 0      # T059: >0 -> episodes share one seed in groups of this size, spanning seed_group // num_envs consecutive resets

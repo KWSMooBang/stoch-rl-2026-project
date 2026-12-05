@@ -345,6 +345,10 @@ class ResidualRoboTwinEnv:
         self.squash = str(vr.get("squash", "tanh"))
         self.alpha_cpu = torch.tensor([float(a) for a in vr.alpha], dtype=torch.float32)
         assert self.alpha_cpu.numel() == ADIM
+        # T062: alpha ablation, one multiplier for all 14 dims (joints and grippers); 1.0 leaves alpha untouched
+        self.alpha_scale = float(vr.get("alpha_scale", 1.0))
+        if self.alpha_scale != 1.0:
+            self.alpha_cpu = self.alpha_cpu * self.alpha_scale
         key = (num_envs, str(vr.get("dr", "clean")))
         if key not in _INNER:
             _INNER[key] = RTBatch(num_envs, key[1])
@@ -354,6 +358,9 @@ class ResidualRoboTwinEnv:
         self.vla = get_vla()
         self.dev = self.vla.device
         self.alpha = self.alpha_cpu.to(self.dev)
+        if os.environ.get("VR_LOG_DIR"):   # T062: the alpha vector actually used, per split
+            with open(os.path.join(os.environ["VR_LOG_DIR"], f"alpha_{self.split}.json"), "w") as f:
+                json.dump(dict(alpha_scale=self.alpha_scale, alpha=[float(a) for a in self.alpha_cpu]), f)
         n_eval = int(vr.get("n_eval", 128))
         self.pool = load_seeds("eval")[:n_eval] if self.split == "eval" else load_seeds("train")
         self.eval_cursor = 0
