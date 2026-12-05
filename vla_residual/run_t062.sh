@@ -28,6 +28,13 @@ case " $VR_ALLOWED_GPUS " in
   *) echo "[t062] REFUSE: CUDA_VISIBLE_DEVICES='${CUDA_VISIBLE_DEVICES:-}' (allowed: $VR_ALLOWED_GPUS)" >&2; exit 3 ;;
 esac
 GPU=$CUDA_VISIBLE_DEVICES
+# T062 fix (2026-12-06, two GPU-0 runs died with a gloo segfault while runs on GPU 4/5 were up): every run gets a
+# per-GPU port block below the OS ephemeral range (32768+). Ray head: GCS PB, node manager +1, object manager +2,
+# client server +3, dashboard agent +4/+5, runtime-env agent +6, metrics +7, workers PB+100..PB+1499; RLinf's
+# probe-and-release port picker (gloo rendezvous) draws from PB+1500..PB+2999 (VR_PORT_RANGE, vla_residual.rlinf_ext).
+# Concurrent runs are on different GPUs -> disjoint blocks. Our head is stopped by its own PID (never `ray stop`).
+case $GPU in 0) PB=20000 ;; 4) PB=23000 ;; 5) PB=26000 ;; esac
+export VR_PORT_RANGE=$((PB+1500))-$((PB+2999))
 case $ALGO in ppo|grpo) ;; *) echo "unknown algo $ALGO" >&2; exit 2 ;; esac
 
 RUN_ID=${RUN_ID:-t059-adjust_bottle-$ALGO-s$SEED}
@@ -111,8 +118,14 @@ while true; do
   # /workspace/data0 (root fs 96% full > Ray's 95% local_fs_capacity_threshold); short path for the unix sockets.
   export RAY_TMPDIR=${T059_RAY_ROOT:-/workspace/data0/t059/r}/$(echo "$RUN_ID${VR_TMP_SUFFIX:-}" | md5sum | cut -c1-6)$NSEG
   mkdir -p "$RAY_TMPDIR"; echo "$RUN_ID" > "$RAY_TMPDIR/run_id"
-  RAY_PORT=$("$PY" -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])')
+  RAY_PORT=$PB
+  for i in $(seq 1 30); do   # the previous segment's head may still be releasing the block
+    "$PY" -c 'import socket,sys;s=socket.socket();s.bind(("",int(sys.argv[1])))' "$RAY_PORT" 2>/dev/null && break; sleep 5
+  done
   "$RAY_BIN" start --head --block --port="$RAY_PORT" --temp-dir="$RAY_TMPDIR" \
+    --node-manager-port=$((PB+1)) --object-manager-port=$((PB+2)) --ray-client-server-port=$((PB+3)) \
+    --dashboard-agent-listen-port=$((PB+4)) --dashboard-agent-grpc-port=$((PB+5)) --runtime-env-agent-port=$((PB+6)) \
+    --metrics-export-port=$((PB+7)) --min-worker-port=$((PB+100)) --max-worker-port=$((PB+1499)) \
     --include-dashboard=false --disable-usage-stats --num-gpus=1 > "$RUN_DIR/ray_head_seg$NSEG.log" 2>&1 &
   RAYPID=$!
   RAY_ADDRESS=""
