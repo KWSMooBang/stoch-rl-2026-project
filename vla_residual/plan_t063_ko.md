@@ -64,3 +64,16 @@
 - 하네스 밖(`offharness.log`): gate1 0.274(GPU 0) + gate2 0.351(base 128 + smoke, GPU 4) + 분해 0.785(GPU 5) = **1.41**
 - 체인 상한 `/outputs/StochRL/t063/BUDGET` = 5.0 − 1.41 ≈ **3.60**. run 추정은 3.2이고, 재개 1회분 여유가 있다.
 - 디스크: ckpt `/workspace/data0/t063/ckpt_runs`, Ray tmp `/workspace/data0/t063/r`
+
+## 7. 제출 경로 변경 (2026-12-05 21:27)
+- 하네스는 비어 있는 가장 낮은 GPU를 준다. GPU 3이 늘 비어 있어 체인이 GPU 4/5를 받을 수 없었다. 그래서 L1 지시와 사람 승인(GPU 4·5 허용, 3 금지)에 따라 체인을 멈추고, **하네스 밖 GPU 4에서 직접** 돌린다.
+- 드라이버 `vla_residual/t063_offrun.sh`
+  - 시도마다 `t063_offharness.sh`가 GPU 4 또는 5를 고르고, 시도 내내 그 GPU의 lock을 쥔다. run 본체는 `run_t063.sh`다.
+  - 재시도는 최대 5회다. 새 ckpt 없이 연속 2회 실패하면 멈춘다.
+  - 예산(`BUDGET` 3.60)을 넘으면 멈춘다.
+  - `chain_submit.lock`은 GPU를 고르는 동안 120 s만 기다린다. T062 worker가 하네스 GPU를 기다리며 이 lock을 계속 쥐고 있어서다. 다른 작업과의 배제는 gpu lock이 맡는다.
+- 기록 위치
+  - `RUN_DIR=/outputs/StochRL/runs/t063-pi0-grpo-s0`: STATUS, git_sha, gpus, stdout.log, metrics.json
+  - 시도별 GPU-h: `offharness.log`(tag `t063-pi0-grpo-s0-aN`)
+  - 끝나면 `results.tsv`에 한 줄을 추가한다(env `offharness-gpuN`). 드라이버 로그는 `/outputs/StochRL/t063/offrun.log`다.
+- 시작 21:29(GPU 4). 첫 업데이트가 정상으로 끝났고, 장치 최대 16.1 GB다.
