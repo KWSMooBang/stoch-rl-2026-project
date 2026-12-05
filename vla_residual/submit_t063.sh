@@ -11,6 +11,8 @@
 # failures without a new checkpoint.
 # Budget: cap from /outputs/StochRL/t063/BUDGET (re-read before every submit) covers the harness runs of T063;
 # a submit is skipped when used (results.tsv t063-*) + remaining estimate > cap.
+# Submit lock: the whole "check -> launch -> run leaves the queue + 90 s" window is held under SUBMIT_LOCK (default
+# T062's chain_submit.lock, shared with the T062 chain workers) so two chains never submit for the same free GPU.
 # spec: <run_id>:<algo>:<seed>:<hours est>:<extra hydra overrides, comma-separated, or ->
 # usage: nohup setsid vla_residual/submit_t063.sh "t063-pi0-grpo-s0:grpo:0:3.2:-" >> /outputs/StochRL/t063/chain.log 2>&1 &
 set -uo pipefail
@@ -22,6 +24,7 @@ MAX_FAIL=${MAX_FAIL:-5}
 ALLOWED=${T063_ALLOWED:-0}
 MAX_ACTIVE=${T063_MAX_ACTIVE:-1}
 TOTAL=27
+SUBMIT_LOCK=${SUBMIT_LOCK:-$OUT/t062/chain_submit.lock}
 
 log() { echo "[$(date -Is)] $*"; }
 lowest_free() { nvidia-smi --query-gpu=index,memory.used --format=csv,noheader,nounits | awk -F', ' '$2<1000 {print $1; exit}'; }
@@ -53,13 +56,14 @@ for spec in "$@"; do
   EXTRA=(); [ "${XO:--}" != "-" ] && IFS=, read -r -a EXTRA <<< "$XO"
   n=0; fails=0; stuck=0; refused=0
   while true; do
+    exec 8>"$SUBMIT_LOCK"; flock 8
     until ok_submit; do sleep 60; done
-    sleep 20; ok_submit || continue
+    sleep 20; ok_submit || { flock -u 8; continue; }
     BUDGET=$(tr -dc '0-9.' < "$OUT/t063/BUDGET")
     U=$(used_gpuh); C0=$(last_ckpt "$BASE")
     REM=$(awk -v h="$HOURS" -v c="$C0" -v t=$TOTAL 'BEGIN{printf "%.2f", h*(t-c)/t+0.1}')
     if awk -v u="$U" -v h="$REM" -v b="$BUDGET" 'BEGIN{exit !(u+h>b)}'; then
-      log "SKIP $BASE: used $U + remaining est $REM > cap $BUDGET (ckpt step $C0)"; echo "$BASE" >> "$OUT/t063/SKIPPED"; break
+      log "SKIP $BASE: used $U + remaining est $REM > cap $BUDGET (ckpt step $C0)"; echo "$BASE" >> "$OUT/t063/SKIPPED"; flock -u 8; break
     fi
     ID=$BASE; [ $n -gt 0 ] && ID=$BASE-r$n
     while [ -e "$OUT/runs/$ID" ]; do n=$((n+1)); ID=$BASE-r$n; done
@@ -68,7 +72,8 @@ for spec in "$@"; do
       /harness/launch.sh "$ID" 1 vla_residual/run_t063.sh "$ALGO" "$SEED" "${EXTRA[@]}"
     n=$((n+1))
     while [ "$(cat "$OUT/runs/$ID/STATUS" 2>/dev/null)" = queued ]; do sleep 30; done
-    sleep 90
+    sleep 90   # the GPU is now in use -> the next submitter sees another lowest free GPU
+    flock -u 8
     G=$(cat "$OUT/runs/$ID/gpus" 2>/dev/null)
     if grep -q "REFUSE" "$OUT/runs/$ID/stdout.log" 2>/dev/null; then
       refused=$((refused+1))
