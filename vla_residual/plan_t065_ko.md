@@ -49,3 +49,12 @@ PPO s1 → GRPO s1 → PPO s2 → GRPO s2 → GRPO s0 → PPO s0이다. 추정�
 nohup setsid vla_residual/submit_t065.sh 't065-ppo-s1-u54:ppo:1:3.4:/outputs/StochRL/t062/started/t062-grpo-sig05-s1:t062-ppo-s1' 't065-grpo-s1-u54:grpo:1:3.1:-:t060-grpo-s1' 't065-ppo-s2-u54:ppo:2:3.4:-:t062-ppo-s2' 't065-grpo-s2-u54:grpo:2:3.1:-:t060-grpo-s2' 't065-grpo-s0-u54:grpo:0:3.1:-:t059-adjust_bottle-grpo-s0' 't065-ppo-s0-u54:ppo:0:3.4:-:t059-adjust_bottle-ppo-s0' >> /outputs/StochRL/t065/chain.log 2>&1 &
 ```
 - 첫 구간에서 확인할 것: segments.txt가 `resume_step=27 -> max_epochs=36`인지, 그리고 ckpt 30이 생기는지.
+
+## 6. 제출 (사람 직접 승인 2026-12-07, 상한 21 GPU-h, GPU {0,4,5})
+- 00:24에 체인을 띄웠다(`t065/chain.log`). T062는 07:28(12-06)에 모두 끝나 gate가 이미 열려 있었다.
+- run_t065.sh는 af4bde9의 GPU별 port 블록 수정을 포함한다.
+- 00:26–00:30에 세 run이 resume_step 27 → max_epochs 36으로 시작했다. SIGSEGV는 0이다.
+  - `t065-ppo-s1-u54`: 하네스, GPU 0, Ray :20000
+  - `t065-grpo-s1-u54`: 하네스 밖, GPU 4, :23000
+  - `t065-ppo-s2-u54`: 하네스 밖, GPU 5, :26000
+- 남은 GRPO s2, GRPO s0, PPO s0은 자리가 나면 이 순서로 들어간다.
