@@ -15,6 +15,10 @@ configs set, so stock configs behave exactly as before:
                                             linear gate logit on [V_hat, t/16] initialised to G1.
   algorithm.vr_anchor (float)            -> SAC/CrossQ actor loss += vr_anchor * mean ||tanh(mu)||^2 (T011 lesson)
   env VR_PORT_RANGE="lo-hi"              -> Cluster.find_free_port within [lo, hi] (T062/T065 concurrent runs)
+  env VR_GRPO_LOG=1 (+ VR_LOG_DIR)       -> T067: the "grpo" advantage fn also appends one row per update to
+                                            $VR_LOG_DIR/grpo_groups.jsonl (group size, per-group scores, fraction
+                                            of groups whose outcomes are not all equal, step-0 advantages).
+                                            Logging only: inputs / outputs of the advantage fn are unchanged.
 """
 from __future__ import annotations
 
@@ -196,7 +200,45 @@ def _patch_port_range():
         Cluster.find_free_port = classmethod(find_free_port)
 
 
+def _patch_grpo_log():
+    import json
+    import os
+    import time
+
+    import rlinf.algorithms.advantages  # noqa: F401  (registers "grpo")
+    from rlinf.algorithms import registry
+
+    if os.environ.get("VR_GRPO_LOG", "0") != "1" or not os.environ.get("VR_LOG_DIR"):
+        return
+    orig = registry.ADV_REGISTRY.get("grpo")
+    if orig is None or getattr(orig, "_vr", False):
+        return
+    calls = [0]
+
+    def grpo_logged(**kwargs):
+        adv, ret = orig(**kwargs)
+        try:
+            g = int(kwargs["group_size"])
+            sc = kwargs["rewards"].detach().float().reshape(-1, g).cpu()
+            sig = (sc.max(1).values != sc.min(1).values)
+            a0 = adv.detach().float().reshape(adv.shape[0], -1)[0].cpu()
+            calls[0] += 1
+            row = dict(call=calls[0], resume_step=int(os.environ.get("RT_RESUME_STEP", "0")), group_size=g,
+                       n_groups=int(sc.shape[0]), frac_signal=float(sig.float().mean()),
+                       score_mean=float(sc.mean()), scores=[[round(float(v), 4) for v in r] for r in sc],
+                       adv0=[round(float(v), 5) for v in a0], wall=round(time.time(), 1))
+            with open(os.path.join(os.environ["VR_LOG_DIR"], "grpo_groups.jsonl"), "a") as f:
+                f.write(json.dumps(row) + "\n")
+        except Exception as e:  # logging must never break training
+            print(f"[rlinf_ext] grpo log failed: {e!r}", flush=True)
+        return adv, ret
+
+    grpo_logged._vr = True
+    registry.ADV_REGISTRY["grpo"] = grpo_logged
+
+
 def register():
+    _patch_grpo_log()
     _patch_port_range()
     _patch_obs_keys()
     _patch_env_cls()
