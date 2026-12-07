@@ -39,3 +39,8 @@
 - 체인: `nohup setsid vla_residual/submit_t067.sh "t067-grpo-g4-s0:0:4:3.1" "t067-grpo-g16-s0:0:16:3.1" >> /outputs/StochRL/t067/chain.log`
 - 예산 7.5 = smoke 0.60 + 2 × ~3.1 (+여유). 체인은 제출 전마다 results.tsv t067-* 합 + 남은 추정 > 상한이면 건너뜀.
 - 결과: /outputs/StochRL/runs/t067-grpo-g{4,16}-s0*/metrics.json (vs_base_by_step, vs_g8_by_step, signal, logstd, train, evals).
+
+## 주의 (기존 동작, 바꾸지 않음)
+- RoboTwin reset 이 물체 불안정으로 seed 를 다음 값으로 바꾸는 경우가 학습 중에도 있다(t059 GRPO s0 stdout 에 train 재시도 ~480회).
+  그 env 만 다른 초기 상태가 되므로 그룹 안 일부 episode 가 다른 상태일 수 있다. train_episodes.jsonl 에는 요청한 seed 가 찍힌다.
+  t059(G=8) 기준과 같은 동작이라 비교를 위해 그대로 둔다.
