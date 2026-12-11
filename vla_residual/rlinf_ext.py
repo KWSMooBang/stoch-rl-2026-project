@@ -14,6 +14,7 @@ configs set, so stock configs behave exactly as before:
                                             E2 MLP on states[:, :obs_dim-1]; the 8th action mean is a 3-parameter
                                             linear gate logit on [V_hat, t/16] initialised to G1.
   algorithm.vr_anchor (float)            -> SAC/CrossQ actor loss += vr_anchor * mean ||tanh(mu)||^2 (T011 lesson)
+  env VR_PORT_RANGE="lo-hi"              -> Cluster.find_free_port within [lo, hi] (T062/T065 concurrent runs)
 """
 from __future__ import annotations
 
@@ -158,7 +159,45 @@ def _patch_obs_keys():
     EnvOutput.prepare_observations = prepare_observations
 
 
+def _patch_port_range():
+    """T062/T065: VR_PORT_RANGE="lo-hi" -> Cluster.find_free_port draws from [lo, hi] instead of the OS ephemeral range.
+
+    RLinf picks gloo rendezvous ports by probe-and-release and serializes picks only inside one Ray cluster (a Ray-actor
+    port lock), so concurrent runs (one Ray cluster each) on this host could pick the same port. Each run script gives
+    its GPU a disjoint block below the ephemeral range. Unset -> stock behavior.
+    """
+    import os
+
+    rng = os.environ.get("VR_PORT_RANGE")
+    if not rng:
+        return
+    import random
+    import socket
+
+    from rlinf.scheduler.cluster.cluster import Cluster
+
+    lo, hi = (int(x) for x in rng.split("-"))
+
+    def find_free_port(cls, max_port_num=None):
+        top = hi if max_port_num is None else min(hi, max_port_num)
+        ports = list(range(lo, top + 1))
+        random.shuffle(ports)
+        for port in ports:
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sk:
+                try:
+                    sk.bind(("", port))
+                except OSError:
+                    continue
+            return port
+        raise RuntimeError(f"no free port in VR_PORT_RANGE {lo}-{top}")
+
+    if not getattr(Cluster.find_free_port, "_vr", False):
+        find_free_port._vr = True
+        Cluster.find_free_port = classmethod(find_free_port)
+
+
 def register():
+    _patch_port_range()
     _patch_obs_keys()
     _patch_env_cls()
     _patch_mlp()
