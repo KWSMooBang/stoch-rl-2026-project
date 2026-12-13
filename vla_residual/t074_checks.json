@@ -1,0 +1,136 @@
+{
+ "robotwin": {
+  "100100042": {
+   "base": {
+    "render0_success_once": false,
+    "render1_success_once": false,
+    "render0_success_at_end": false,
+    "render1_success_at_end": false,
+    "actions_render0_eq_render1": true,
+    "eval_log_success_once": false,
+    "declog_success_once": false,
+    "actions_bitwise_eq_declog": true,
+    "max_abs_action_diff_vs_declog": 0.0,
+    "instr": "Grab the smooth bottle with red lid and lift it with the left arm"
+   },
+   "grpo30": {
+    "render0_success_once": true,
+    "render1_success_once": true,
+    "render0_success_at_end": true,
+    "render1_success_at_end": true,
+    "actions_render0_eq_render1": true,
+    "eval_log_success_once": true,
+    "declog_success_once": true,
+    "actions_bitwise_eq_declog": false,
+    "max_abs_action_diff_vs_declog": 0.05444741249084473,
+    "instr": "Grab the smooth bottle with red lid and lift it with the left arm"
+   }
+  },
+  "100100033": {
+   "base": {
+    "render0_success_once": false,
+    "render1_success_once": false,
+    "render0_success_at_end": false,
+    "render1_success_at_end": false,
+    "actions_render0_eq_render1": true,
+    "eval_log_success_once": false,
+    "declog_success_once": false,
+    "actions_bitwise_eq_declog": true,
+    "max_abs_action_diff_vs_declog": 0.0,
+    "instr": "Using the left arm, pick the dark drink bottle with logo upright"
+   },
+   "grpo30": {
+    "render0_success_once": true,
+    "render1_success_once": true,
+    "render0_success_at_end": true,
+    "render1_success_at_end": true,
+    "actions_render0_eq_render1": true,
+    "eval_log_success_once": true,
+    "declog_success_once": true,
+    "actions_bitwise_eq_declog": false,
+    "max_abs_action_diff_vs_declog": 0.13525545597076416,
+    "instr": "Using the left arm, pick the dark drink bottle with logo upright"
+   }
+  },
+  "100100052": {
+   "base": {
+    "render0_success_once": false,
+    "render1_success_once": false,
+    "render0_success_at_end": false,
+    "render1_success_at_end": false,
+    "actions_render0_eq_render1": true,
+    "eval_log_success_once": false,
+    "declog_success_once": false,
+    "actions_bitwise_eq_declog": true,
+    "max_abs_action_diff_vs_declog": 0.0,
+    "instr": "Pick the bottle with white neck and red top up with the left arm ensuring it stays head-up."
+   },
+   "grpo30": {
+    "render0_success_once": true,
+    "render1_success_once": true,
+    "render0_success_at_end": true,
+    "render1_success_at_end": true,
+    "actions_render0_eq_render1": true,
+    "eval_log_success_once": true,
+    "declog_success_once": true,
+    "actions_bitwise_eq_declog": false,
+    "max_abs_action_diff_vs_declog": 0.08440858125686646,
+    "instr": "Pick the bottle with white neck and red top up with the left arm ensuring it stays head-up."
+   }
+  },
+  "100100034": {
+   "base": {
+    "render0_success_once": false,
+    "render1_success_once": false,
+    "render0_success_at_end": false,
+    "render1_success_at_end": false,
+    "actions_render0_eq_render1": true,
+    "eval_log_success_once": false,
+    "declog_success_once": false,
+    "actions_bitwise_eq_declog": true,
+    "max_abs_action_diff_vs_declog": 0.0,
+    "instr": "Use the left arm to pick the smooth bottle with red lid up and keep it head-up."
+   },
+   "grpo30": {
+    "render0_success_once": true,
+    "render1_success_once": true,
+    "render0_success_at_end": true,
+    "render1_success_at_end": true,
+    "actions_render0_eq_render1": true,
+    "eval_log_success_once": true,
+    "declog_success_once": true,
+    "actions_bitwise_eq_declog": false,
+    "max_abs_action_diff_vs_declog": 0.07892554998397827,
+    "instr": "Use the left arm to pick the smooth bottle with red lid up and keep it head-up."
+   }
+  }
+ },
+ "maniskill": {
+  "base": {
+   "render0_success_once": false,
+   "render1_success_once": false,
+   "render0_success_at_end": false,
+   "render1_success_at_end": false,
+   "eval_log_success_once": false,
+   "declog_success_once": false,
+   "a_base_bitwise_eq_declog_render1": true,
+   "max_abs_a_base_diff_vs_declog": 0.0,
+   "block32_success_once_render0": 0.75,
+   "block32_success_once_render1": 0.71875,
+   "instr": "put toy bear on plate"
+  },
+  "grpo27": {
+   "render0_success_once": true,
+   "render1_success_once": true,
+   "render0_success_at_end": true,
+   "render1_success_at_end": true,
+   "eval_log_success_once": true,
+   "declog_success_once": true,
+   "a_base_bitwise_eq_declog_render1": false,
+   "max_abs_a_base_diff_vs_declog": 0.9768917858600616,
+   "block32_success_once_render0": 0.78125,
+   "block32_success_once_render1": 0.75,
+   "instr": "put toy bear on plate"
+  }
+ }
+}
